@@ -6,7 +6,7 @@
 
 [English](README.md) · **Deutsch**
 
-Diese SteamOS-Version für x86-64 basiert auf [TrailerHero von LoZazaMastro](https://github.com/LoZazaMastro/TrailerHero). Auf der Bibliotheksseite eines Spiels blendet sie nach einer kurzen Wartezeit das Hero-Bild in einen Trailer über. Das funktioniert für Steam-Spiele und Steam-fremde Verknüpfungen. Grundlage von **Version 1.7.4** ist die funktionierende SteamOS-Version 1.7.3; neu ist die Option für Sammeldownloads ausschließlich installierter Spiele.
+Diese SteamOS-Version für x86-64 basiert auf [TrailerHero von LoZazaMastro](https://github.com/LoZazaMastro/TrailerHero). Auf der Bibliotheksseite eines Spiels blendet sie nach einer kurzen Wartezeit das Hero-Bild in einen Trailer über. Das funktioniert für Steam-Spiele und Steam-fremde Verknüpfungen. **1.7.7** ist für Decky Loader 4.0 angepasst. Falls der Menüeintrag fehlt, öffne die Spieleseite und rufe die Trailer-Einstellungen über den Schnellzugriff von TrailerHero auf.
 
 ## Funktionen
 
@@ -27,9 +27,9 @@ Diese SteamOS-Version für x86-64 basiert auf [TrailerHero von LoZazaMastro](htt
 
 ## Installation und Update
 
-1. `TrailerHero-v1.7.4_Installer.zip` aus dem Release herunterladen und auf das Steam Deck kopieren. **Die ZIP-Datei nicht entpacken.**
+1. `TrailerHero-v1.7.7_Installer.zip` herunterladen und auf das Steam Deck kopieren. **Die ZIP-Datei nicht entpacken.**
 2. In Deckys Einstellungen den **Entwicklermodus** aktivieren. Dort **Plugin aus ZIP installieren** wählen und die Datei auswählen. Je nach Decky-Version kann die Bezeichnung leicht abweichen.
-3. Nach der Installation Steam/Decky neu starten, insbesondere beim Update von Version 1.7.3. Danach die Bibliotheksseite eines Spiels öffnen und einige Sekunden auf den Übergang warten.
+3. Nach der Installation Steam/Decky neu starten. Danach die Bibliotheksseite eines Spiels öffnen und einige Sekunden auf den Übergang warten.
 
 Falls deine Decky-Version keine Installation aus ZIP anbietet: Archiv entpacken und den darin enthaltenen Ordner `TrailerHero` unter `/home/deck/homebrew/plugins/TrailerHero/` ablegen. In diesem Ordner müssen unmittelbar `plugin.json`, `main.py` und `dist/index.js` liegen. Anschließend Decky neu starten.
 
@@ -58,3 +58,4 @@ npm run package
 ```
 
 Diese Anpassung basiert auf **TrailerHero von LoZazaMastro**. Die Lizenzen des Plugins und der mitgelieferten Werkzeuge stehen in [LICENSE](LICENSE) und [THIRD-PARTY.md](THIRD-PARTY.md). Weitere SteamOS-Hinweise: [STEAMOS.md](STEAMOS.md).
+

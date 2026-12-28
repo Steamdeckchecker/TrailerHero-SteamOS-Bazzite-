@@ -365,7 +365,7 @@ with tempfile.TemporaryDirectory() as temp:
             port = plugin._media_server.server_port
             path = f'/{plugin._media_token}/media/3456789012/video'
             def request():
-                with socket.create_connection(('127.0.0.1', port), timeout=2) as connection:
+                with socket.create_connection((b'127.0.0.1', port), timeout=2) as connection:
                     connection.settimeout(2)
                     connection.sendall(f'GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nRange: bytes=0-11\r\n\r\n'.encode())
                     chunks = []
@@ -460,3 +460,4 @@ class TitleFallbackTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

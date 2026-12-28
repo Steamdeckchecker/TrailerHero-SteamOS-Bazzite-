@@ -25,6 +25,15 @@ import decky
 IS_WINDOWS = os.name == "nt"
 
 
+def _installed_tool(*paths: Path, system_name: str) -> Path | None:
+    """Prefer packaged Linux tools, then use an executable from the user's PATH."""
+    for path in paths:
+        if path.is_file() and (IS_WINDOWS or os.access(path, os.X_OK)):
+            return path
+    system = shutil.which(system_name)
+    return Path(system) if system else None
+
+
 # Some frozen Decky distributions omit modules used only for title matching.
 # Never make trailer playback depend on them or on a separate Python install.
 try:
@@ -469,6 +478,7 @@ class Plugin:
             getattr(decky, "DECKY_PLUGIN_SETTINGS_DIR", self._plugin_dir / "data")
         )
         self._settings_dir = settings_root
+        self._tool_dir = settings_root / "tools"
         self._trailers_dir = settings_root / "trailers"
         self._trailer_library_file = settings_root / "trailer-library.json"
         self._trailer_lock = threading.RLock()
@@ -489,15 +499,46 @@ class Plugin:
         self._unloading = False
         self._preview_cancel.clear()
         self._settings_dir.mkdir(parents=True, exist_ok=True)
+        if not IS_WINDOWS:
+            await asyncio.to_thread(self._prepare_linux_tools)
         self._trailers_dir.mkdir(parents=True, exist_ok=True)
         self._preview_dir.mkdir(parents=True, exist_ok=True)
         self._cleanup_preview_cache()
         self._start_media_server()
         # The optional screensaver is registered by the frontend only when its
         # Steam APIs are available. It must never gate core backend startup.
-        decky.logger.info("TrailerHero 1.7.1 loaded (self-contained loopback media server)")
+        decky.logger.info("TrailerHero 1.7.7 SteamOS loaded (self-contained loopback media server)")
         if _SequenceMatcher is None or _unicodedata is None:
             decky.logger.info("TrailerHero title matching is using bundled compatibility fallbacks")
+
+    def _prepare_linux_tools(self):
+        # ZIP extraction may strip Unix executable bits. Try to fix the plugin
+        # installation first, then make a user-owned copy if it is read-only.
+        for name in ("yt-dlp", "ffmpeg", "deno"):
+            source = self._plugin_dir / name
+            if not source.is_file() or os.access(source, os.X_OK):
+                continue
+            try:
+                source.chmod(source.stat().st_mode | 0o100)
+            except OSError:
+                destination = self._tool_dir / name
+                try:
+                    self._tool_dir.mkdir(parents=True, exist_ok=True)
+                    if (not destination.is_file() or
+                            destination.stat().st_size != source.stat().st_size):
+                        temporary = destination.with_suffix(".tmp")
+                        try:
+                            shutil.copyfile(source, temporary)
+                            temporary.chmod(0o700)
+                            temporary.replace(destination)
+                        finally:
+                            temporary.unlink(missing_ok=True)
+                    else:
+                        destination.chmod(destination.stat().st_mode | 0o100)
+                except OSError as error:
+                    decky.logger.warning("TrailerHero cannot prepare %s: %s", name, error)
+                    continue
+                setattr(self, "_" + name.replace("-", "_") + "_path", destination)
 
     async def _unload(self):
         self._unloading = True
@@ -520,7 +561,9 @@ class Plugin:
                 pass
             roots.append(Path(os.environ.get("PROGRAMFILES(X86)", "C:/Program Files (x86)")) / "Steam")
         else:
-            roots.extend([Path.home() / ".steam/steam", Path.home() / ".local/share/Steam"])
+            user_home = Path(getattr(decky, "DECKY_USER_HOME", Path.home()))
+            roots.extend([user_home / ".steam/steam", user_home / ".steam/root",
+                          user_home / ".local/share/Steam"])
         for root in roots:
             if not (root / "steamui").is_dir():
                 continue
@@ -598,6 +641,11 @@ class Plugin:
 
     async def get_steam_trailer_preview_status(self, preview_id: str) -> dict:
         return await asyncio.to_thread(self._get_steam_trailer_preview_status_sync, str(preview_id or ""))
+
+    async def get_steam_compatible_trailer(self, appid: int, movie_id: str = "") -> dict:
+        return await asyncio.to_thread(
+            self._get_steam_compatible_trailer_sync, int(appid), str(movie_id or "")
+        )
 
     async def report_frontend_error(self, surface: str, message: str, stack: str = "") -> dict:
         clean_surface = self._trim_message(str(surface or "surface").replace("\n", " "), 80)
@@ -934,6 +982,95 @@ class Plugin:
             "previewId": clean_id
         }
 
+    def _get_steam_compatible_trailer_sync(self, appid: int, movie_id: str) -> dict:
+        """Bereitet nach einem CEF-Decoderfehler einen lokalen MP4-Stream vor."""
+        appid = self._validate_appid(appid)
+        if movie_id and not re.fullmatch(r"[0-9]{1,20}", movie_id):
+            return {"ok": False, "error": "Invalid Steam movie id"}
+        preview_id = hashlib.sha256(
+            f"compatible-full-v1:{appid}:{movie_id}".encode("ascii")
+        ).hexdigest()[:24]
+        status = self._get_steam_trailer_preview_status_sync(preview_id)
+        if status.get("ready") or status.get("pending"):
+            return status
+
+        # Bereits fehlgeschlagene Jobs erst nach einer erneuten Sitzung wiederholen.
+        with self._preview_lock:
+            if self._preview_jobs.get(preview_id, {}).get("state") == "failed":
+                return status
+            self._preview_jobs[preview_id] = {"state": "running", "createdAt": time.time()}
+
+        def worker():
+            target_dir = self._preview_dir / preview_id
+            staging = target_dir / "compatible.part.mp4"
+            final_path = target_dir / "preview.mp4"
+            try:
+                preview = self._resolve_steam_preview(appid, movie_id, 720)
+                sources = self._unique_urls([
+                    *(preview.get("adaptiveCandidates") or []),
+                    *(preview.get("candidates") or [])
+                ])[:4]
+                if not sources:
+                    raise RuntimeError("No Steam stream available")
+                bundled = _installed_tool(self._ffmpeg_path, system_name=self._ffmpeg_name)
+                system = shutil.which(self._ffmpeg_name)
+                encoder = None
+                if system:
+                    result = subprocess.run(
+                        [system, "-hide_banner", "-encoders"],
+                        capture_output=True, text=True, timeout=6
+                    )
+                    if result.returncode == 0 and " libx264 " in result.stdout:
+                        encoder = system
+                if not encoder and not bundled:
+                    raise RuntimeError("ffmpeg is unavailable")
+                target_dir.mkdir(parents=True, exist_ok=True)
+                errors = []
+                for url in sources:
+                    if self._unloading or self._preview_cancel.is_set():
+                        raise InterruptedError("Plugin unloaded")
+                    staging.unlink(missing_ok=True)
+                    # libx264 kodiert in ein breit unterstütztes H.264-Baseline-Profil.
+                    # Das mitgelieferte LGPL-ffmpeg kann ansonsten immerhin den
+                    # segmentierten Stream in eine gewöhnliche MP4-Datei umpacken.
+                    command = [str(encoder or bundled), "-hide_banner", "-loglevel", "error",
+                               "-y", "-i", url, "-map", "0:v:0", "-map", "0:a:0?"]
+                    if encoder:
+                        command += ["-vf", "scale='min(1280,iw)':-2",
+                                    "-c:v", "libx264", "-preset", "veryfast",
+                                    "-profile:v", "baseline", "-level:v", "3.1",
+                                    "-pix_fmt", "yuv420p", "-crf", "25",
+                                    "-c:a", "aac", "-b:a", "128k"]
+                    else:
+                        command += ["-c", "copy"]
+                    command += ["-movflags", "+faststart", str(staging)]
+                    try:
+                        result = subprocess.run(command, capture_output=True, text=True, timeout=210)
+                        if result.returncode:
+                            raise RuntimeError(self._trim_message(result.stderr, 280))
+                        self._validate_video_file(staging)
+                        if self._unloading:
+                            raise InterruptedError("Plugin unloaded")
+                        os.replace(staging, final_path)
+                        with self._preview_lock:
+                            self._preview_jobs.pop(preview_id, None)
+                        self._cleanup_preview_cache()
+                        return
+                    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+                        errors.append(str(error))
+                raise RuntimeError(" | ".join(errors[-2:]))
+            except Exception as error:
+                decky.logger.warning("TrailerHero compatible Steam trailer failed: %s", error)
+                with self._preview_lock:
+                    self._preview_jobs[preview_id] = {
+                        "state": "failed", "createdAt": time.time(), "error": str(error)
+                    }
+            finally:
+                staging.unlink(missing_ok=True)
+
+        threading.Thread(target=worker, name=f"TrailerHeroCompatible-{preview_id[:6]}", daemon=True).start()
+        return {"ok": True, "ready": False, "pending": True, "previewId": preview_id}
+
     def _start_adaptive_preview(self, preview_id: str, urls, quality: int) -> bool:
         target_dir = self._preview_dir / preview_id
         final_path = target_dir / "preview.mp4"
@@ -1234,7 +1371,7 @@ class Plugin:
                 decky.logger.warning("TrailerHero could not remove replaced media")
 
     def _get_local_trailer_picker_start_sync(self) -> dict:
-        candidates = [Path.home()]
+        candidates = [Path(getattr(decky, "DECKY_USER_HOME", Path.home()))]
         if IS_WINDOWS:
             candidates.extend([Path(os.environ.get("USERPROFILE", "")), Path("C:/")])
         else:
@@ -1689,10 +1826,12 @@ try {
         prefer_compatibility: bool = False,
         preview_seconds: int | None = None
     ):
-        if not self._yt_dlp_path.is_file():
-            raise RuntimeError("Bundled yt-dlp is missing")
-        if not self._ffmpeg_path.is_file():
-            raise RuntimeError("Bundled ffmpeg is missing")
+        yt_dlp = self._require_yt_dlp_invocation()
+        ffmpeg = _installed_tool(self._ffmpeg_path,
+                                 self._plugin_dir / "bin" / self._ffmpeg_name,
+                                 system_name=self._ffmpeg_name)
+        if ffmpeg is None:
+            raise RuntimeError("ffmpeg is unavailable. Install the SteamOS build with its Linux tools.")
         destination.parent.mkdir(parents=True, exist_ok=True)
         safe_quality = max(360, min(int(quality or 1080), 2160))
         format_selector = (
@@ -1713,11 +1852,11 @@ try {
                 f"bv*[height<={safe_quality}]+ba/b[height<={safe_quality}]/b"
             )
         base_command = [
-            str(self._yt_dlp_path),
+            *yt_dlp["command"],
             "--no-playlist", "--no-part", "--newline", "--no-cookies",
             "--force-ipv4", "--socket-timeout", "12",
             "--retries", "3", "--fragment-retries", "3", "--extractor-retries", "3",
-            "--ffmpeg-location", str(self._ffmpeg_path.parent),
+            "--ffmpeg-location", str(ffmpeg),
             "-f", format_selector,
             "--merge-output-format", "mp4",
             "--remux-video", "mp4",
@@ -1729,8 +1868,7 @@ try {
                 "--concurrent-fragments", "4"
             ])
         base_command.extend(["-o", str(destination)])
-        if self._deno_path.is_file():
-            base_command.extend(["--js-runtimes", f"deno:{self._deno_path}", "--remote-components", "ejs:npm"])
+        base_command.extend(self._yt_dlp_js_args())
         is_youtube = "youtube.com/" in url or "youtu.be/" in url
         attempts = [base_command + [url]]
         if is_youtube:
@@ -1751,7 +1889,9 @@ try {
             process = subprocess.Popen(
                 command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                 encoding="utf-8", errors="replace", creationflags=creationflags,
-                startupinfo=startupinfo
+                startupinfo=startupinfo,
+                env={k: v for k, v in os.environ.items()
+                     if k not in {"PYTHONHOME", "PYTHONPATH", "LD_LIBRARY_PATH"}}
             )
             tail = []
             try:
@@ -2645,6 +2785,7 @@ try {
         url = f"https://www.youtube.com/watch?v={clean_video_id}"
         command = [
             *yt_dlp["command"],
+            *self._yt_dlp_js_args(),
             "--no-warnings",
             "--no-check-certificate",
             "--skip-download",
@@ -2862,6 +3003,7 @@ try {
         for search_query in searches:
             command = [
                 *yt_dlp["command"],
+                *self._yt_dlp_js_args(),
                 "--no-warnings",
                 "--no-check-certificate",
                 "--skip-download",
@@ -2950,6 +3092,12 @@ try {
         if system_yt_dlp:
             return {"command": [system_yt_dlp], "env": None, "path": system_yt_dlp}
         return None
+
+    def _yt_dlp_js_args(self) -> list[str]:
+        deno = _installed_tool(self._deno_path, self._plugin_dir / "bin" / "deno",
+                               system_name="deno")
+        return (["--js-runtimes", f"deno:{deno}", "--remote-components", "ejs:npm"]
+                if deno else [])
 
     def _require_yt_dlp_invocation(self) -> dict:
         invocation = self._resolve_yt_dlp_invocation()
@@ -3193,22 +3341,52 @@ try {
         def score(target: dict) -> int:
             title = (target.get("title") or "").lower()
             url = (target.get("url") or "").lower()
-            if "sharedjscontext" in title:
+            if "sharedjscontext" in title or "sharedjscontext" in url:
                 return -100
-            if "quickaccess" in title or "mainmenu" in title or "notification" in title:
+            if any(word in title + " " + url for word in (
+                    "quickaccess", "mainmenu", "notification", "browserviewpopup")):
                 return -100
-            if "big picture" in title or "modalit" in title:
-                return 100
-            if "browsertype=3" in url and "browserviewpopup" not in url:
-                return 60
-            return 0
+            points = 0
+            if "big picture" in title or "modalit" in title or "gamepadui" in title:
+                points += 100
+            if "browsertype=3" in url:
+                points += 80
+            # Linux often labels the gamepad window simply "Steam". Its URL
+            # still identifies the real library document.
+            if "steamloopback.host" in url or "steamloopback.host" in title:
+                points += 35
+            if re.search(r"/(?:routes/)?library(?:/|$|\?)", url):
+                points += 65
+            if "store" in url or "login" in url:
+                points -= 80
+            return points
 
         candidates = [
             target for target in targets
             if target.get("type") == "page" and target.get("webSocketDebuggerUrl")
         ]
         candidates.sort(key=score, reverse=True)
-        return candidates[0] if candidates and score(candidates[0]) > 0 else None
+        if candidates and score(candidates[0]) >= 60:
+            return candidates[0]
+        # Do not evaluate the plugin's large install script in an unrelated
+        # Steam window. Probe ambiguous CEF pages with a read-only expression.
+        for candidate in candidates[:10]:
+            if score(candidate) < 0:
+                continue
+            try:
+                response = self._websocket_json_request(candidate["webSocketDebuggerUrl"], {
+                    "id": 1, "method": "Runtime.evaluate", "params": {
+                        "expression": "({url:location.href,steam:!!window.SteamClient,body:!!document.body})",
+                        "returnByValue": True}})
+                value = response.get("result", {}).get("result", {}).get("value") or {}
+                url = str(value.get("url") or "").lower()
+                if (value.get("steam") and value.get("body") and
+                        "steamloopback.host" in url and
+                        not any(word in url for word in ("/store", "/login", "/quickaccess"))):
+                    return candidate
+            except (OSError, ValueError, KeyError, TimeoutError):
+                continue
+        return None
 
     def _websocket_json_request(self, ws_url: str, payload: dict) -> dict:
         parsed = urlparse(ws_url)

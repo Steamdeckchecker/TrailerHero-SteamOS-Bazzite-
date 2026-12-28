@@ -120,7 +120,7 @@ function menuContext({ available = true } = {}) {
     window: { setInterval: f => { interval = f; return 1; }, clearInterval: () => { interval = undefined; } },
     TRAILERHERO_MENU_KEY: 'trailerhero-game-settings', captureTrailerHeroRouteSnapshot: () => {} });
   const code = section('function installMenuSectionFallback(', '// TrailerHero 1.5.1') + '\n' + section('function normalizeMenuAppId(', 'function getSteamAppName(') + '\n' +
-    section('function extractContextAppId(', '// Native Steam custom screensaver.');
+    section('function extractContextAppId(', '// Native Steam custom screensaver.') + '\n' + section('function findTrailerHeroOptionalModule(', 'function nativeScreensaverModules(');
   vm.runInContext(code, context);
   return { context, NativeMenu, original, dfl, setAvailable: value => { available = value; },
     retry: () => interval?.(), hasRetry: () => Boolean(interval) };
@@ -168,7 +168,7 @@ function controllerContext(reply) {
   const settings = { settingsVersion: 13, preferredSources: { '3456789012': 'local' },
     youtubeEnabled: false, youtubeVideos: {}, youtubeQueries: {} };
   const context = vm.createContext({ console, setInterval, clearInterval, clearTimeout,
-    window: { setTimeout, clearTimeout },
+    window: { setTimeout, clearTimeout, setInterval, clearInterval, addEventListener() {}, removeEventListener() {} },
     tr: x => x, DEFAULT_TRIM_START_SECONDS: 4, DEFAULT_TRIM_END_SECONDS: 5,
     DEFAULT_SETTINGS: settings, parseSettings: () => structuredClone(settings),
     saveSettings: () => { saves++; },
@@ -244,3 +244,4 @@ test('A stalled initial library read no longer prevents runtime installation', a
     assert.equal(h.controller.settings.preferredSources['3456789012'], 'local');
   } finally { h.controller.unmount(); }
 });
+

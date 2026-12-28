@@ -14,7 +14,9 @@ EXCLUDED_DIRS = {".git", "node_modules", "__pycache__", ".pytest_cache"}
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".zip", ".log"}
 INSTALLER_FILES = {
     "plugin.json", "package.json", ".playhub-release.json", "main.py",
-    "dist/index.js", "ffmpeg.exe", "yt-dlp.exe", "deno.exe", "LICENSE",
+    "dist/index.js", "ffmpeg", "yt-dlp", "deno", "README.de.md", "STEAMOS.md",
+    "FFMPEG-LGPL.txt", "FFMPEG-BUILD.md", "FFMPEG-SOURCE-7.0.2.tar.xz", "THIRD-PARTY.md",
+    "CHANGELOG_DE.md", "CHANGELOG_EN.md", "LICENSE",
     "README.md", "screensaver/index.html", "screensaver/main.js",
 }
 
@@ -23,7 +25,7 @@ def should_include(path: Path, *, installer: bool = False) -> bool:
     relative = path.relative_to(ROOT)
     if set(relative.parts) & EXCLUDED_DIRS or path.suffix.lower() in EXCLUDED_SUFFIXES:
         return False
-    if any(word in relative.name.lower() for word in ("changelog", "handover", "internal", "source_recovery")):
+    if any(word in relative.name.lower() for word in ("handover", "internal", "source_recovery")):
         return False
     return not installer or relative.as_posix() in INSTALLER_FILES
 
@@ -59,6 +61,9 @@ def main() -> None:
     package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     version = str(package["version"])
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    missing = sorted(name for name in INSTALLER_FILES if not (ROOT / name).is_file())
+    if missing:
+        raise FileNotFoundError(f"Missing SteamOS installer files: {missing}")
     installer_output = args.output_dir / f"TrailerHero-v{version}_Installer.zip"
     for installer, kind in [(True, "Installer"), (False, "Project")]:
         output = args.output_dir / f"TrailerHero-v{version}_{kind}.zip"
@@ -68,3 +73,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
