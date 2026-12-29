@@ -1,5 +1,9 @@
 # Changelog – TrailerHero for SteamOS
 
+## Version 1.7.11
+
+- Fit the complete video between the Steam header and footer, preserving its aspect ratio and reserving space for the detected launch row.
+
 ## Version 1.7.10
 
 - Render the automatic banner above the library, avoid double clipping on scroll, show frame diagnostics and request compatible playback for audio-only Steam sources.

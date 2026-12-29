@@ -1,7 +1,7 @@
 name: TrailerHero native banner tests
 on:
   push:
-    branches: ['fix/native-banner-1.7.10']
+    branches: ['fix/native-banner-1.7.11']
 permissions:
   contents: read
 jobs:

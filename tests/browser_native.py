@@ -9,7 +9,7 @@ baseline = os.getenv('CHECK_BASELINE')
 src=Path(baseline or 'dist/index.js').read_text()
 def section(a,b):return src[src.index(a):src.index(b,src.index(a))]
 js=section('const DEFAULT_SETTINGS =','const DEFAULT_TRIM_START_SECONDS')+section('const TRANSLATIONS =','function normalizeLocale(')+section('function trailerHeroRuntimeFactory(','function buildInstallScript(')
-subprocess.run([get_ffmpeg_exe(),'-loglevel','error','-y','-f','lavfi','-i','color=c=red:size=320x160:rate=10','-t','5','-c:v','libvpx','/tmp/179.webm'],check=True)
+subprocess.run([get_ffmpeg_exe(),'-loglevel','error','-y','-f','lavfi','-i','color=c=red:size=320x180:rate=10,drawbox=x=0:y=0:w=iw:h=ih:color=lime:t=8','-t','5','-c:v','libvpx','/tmp/179.webm'],check=True)
 video='data:video/webm;base64,'+b64encode(Path('/tmp/179.webm').read_bytes()).decode()
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'),args=['--disable-dev-shm-usage','--autoplay-policy=no-user-gesture-required'])
@@ -34,12 +34,30 @@ with sync_playwright() as pw:
     assert rgb[0]>200 and rgb[1]>200 and rgb[2]<30, "expected old banner behind yellow page"
     break
    assert rgb[0]>130 and rgb[1]<40 and rgb[2]<40, "video obscured"
-   assert page.evaluate('window.__trailerHeroRuntime.snapshot().videoInfo.includes("320×160")')
+   assert page.evaluate('window.__trailerHeroRuntime.snapshot().videoInfo.includes("320×180")')
    print(app,page.evaluate("""()=>{const r=window.__trailerHeroRuntime,v=r.currentVideo;return [r.status,r.trailerAudioEnabled,v.getBoundingClientRect().height,document.querySelectorAll('video').length,document.elementFromPoint(500,200).id]}"""))
   if baseline:
    print("1.7.9 reproduced: decoded frames hidden behind the page")
    raise SystemExit(0)
-  page.evaluate('window.scrollTo(0,480)')
+  for width,height in [(1024,640),(1280,800),(1920,1080)]:
+   page.set_viewport_size({"width":width,"height":height})
+   page.wait_for_function("()=>Math.abs(document.querySelector('video').getBoundingClientRect().height-innerHeight*.83)<1")
+   picture=Image.open(io.BytesIO(page.screenshot())).convert('RGB')
+   rect=page.locator('video').bounding_box()
+   scale=min(rect['width']/320,rect['height']/180)
+   cx,cy=rect['x']+rect['width']/2,rect['y']+rect['height']/2
+   for dx,dy in [(0,-86),(0,86),(-156,0),(156,0)]:
+    r,g,bv=picture.getpixel((round(cx+dx*scale),round(cy+dy*scale)))
+    assert g>115 and r<55 and bv<55, (width,height,dx,dy,r,g,bv)
+   print('All four video edges visible',width,height,rect)
+  page.evaluate("""()=>{document.body.insertAdjacentHTML('beforeend','<header id="header" style="position:fixed;top:0;height:60px"></header><footer id="Footer" style="position:fixed;bottom:0;height:80px"></footer><button style="position:absolute;top:720px;width:180px;height:60px">Spielen</button>')}""")
+  page.wait_for_function('()=>document.querySelector("video").getBoundingClientRect().bottom===720')
+  page.evaluate('document.querySelector("button").remove()')
+  page.wait_for_function('()=>document.querySelector("video").getBoundingClientRect().bottom===1000')
+  page.evaluate('window.scrollTo(0,580)')
+  page.wait_for_function('()=>document.querySelector("video").getBoundingClientRect().top<0')
+  page.set_viewport_size({'width':1024,'height':640})
+  page.evaluate('window.scrollTo(0,600)')
   page.wait_for_function('document.querySelector("video").getBoundingClientRect().bottom<0',timeout=2000)
   page.evaluate("""()=>{history.pushState({},'','/library/home');return window.__trailerHeroRuntime.scan()}""")
   assert page.locator('#trailerhero-route-banner,video').count()==0

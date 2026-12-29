@@ -1895,7 +1895,7 @@ function isRuntimeSnapshot(value) {
 }
 function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
     const runtimeKey = "__trailerHeroRuntime";
-    const runtimeVersion = "1.7.10.1";
+    const runtimeVersion = "1.7.11.1";
     const styleId = "trailerhero-style";
     const videoClass = "trailerhero-video";
     const audioClass = "trailerhero-audio";
@@ -2810,10 +2810,10 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
          Keep the Steam header and the lower action rows accessible. */
       #trailerhero-route-banner {
         position: fixed !important;
-        top: 7vh !important;
+        top: var(--th-banner-top, 7vh) !important;
         left: 0 !important;
         width: 100vw !important;
-        height: min(41vh, 48vw) !important;
+        height: var(--th-available-height, 83vh) !important;
         z-index: 2147483000 !important;
         overflow: hidden !important;
         margin: 0 !important;
@@ -2826,7 +2826,13 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
         visibility: visible !important;
       }
       #trailerhero-route-banner * { pointer-events: none !important; }
+      #trailerhero-route-banner iframe.${youtubeClass},
       #trailerhero-route-banner video.${videoClass} {
+        inset: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        object-fit: contain !important;
+        object-position: center center !important;
         display: block !important;
         visibility: visible !important;
         transform: none !important;
@@ -4249,23 +4255,46 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 mountBanner();
                 this.mountBanner = mountBanner;
                 document.addEventListener("fullscreenchange", mountBanner);
-                const syncDialog = () => {
+                let offset = 0;
+                const syncLayout = () => {
+                    const vh = window.innerHeight;
+                    const header = document.querySelector("#header, #Header")?.getBoundingClientRect();
+                    const footer = document.querySelector("#Footer, #footer")?.getBoundingClientRect();
+                    const top = header?.bottom > 0 && header.bottom < vh * .2 ? header.bottom : vh * .07;
+                    let bottom = footer?.top > vh * .7 && footer.top < vh ? footer.top : vh * .9;
+                    // Reserve the launch row on layouts where it sits above the footer.
+                    const controls = document.querySelectorAll("button, [role='button'], [class*='PlayButton'], [class*='LaunchButton']");
+                    for (const control of controls) {
+                        const rect = control.getBoundingClientRect();
+                        const y = rect.top + offset;
+                        if (y < vh * .3 || y >= bottom || rect.right <= 0 || rect.left >= window.innerWidth) continue;
+                        if (isLaunchActionElement(control)) bottom = y;
+                    }
+                    target.style.setProperty("--th-available-height", Math.round(bottom - top) + "px");
+                    target.style.setProperty("--th-banner-top", Math.round(top - offset) + "px");
                     const modal = document.querySelector('[role="dialog"][aria-modal="true"],dialog[open]');
                     target.style.setProperty("display", modal?.getClientRects().length ? "none" : "block", "important");
+                    target.style.setProperty("clip-path", offset ? "inset(" + offset + "px 0 0 0)" : "none", "important");
                 };
-                this.bannerObserver = new MutationObserver(syncDialog);
+                this.scheduleLayout = () => {
+                    if (this.layoutFrame) return;
+                    this.layoutFrame = window.requestAnimationFrame(() => {
+                        this.layoutFrame = undefined;
+                        syncLayout();
+                    });
+                };
+                this.bannerObserver = new MutationObserver(this.scheduleLayout);
                 this.bannerObserver.observe(document.body, {subtree:true, childList:true, attributes:true, attributeFilter:["aria-modal","open"]});
-                syncDialog();
+                window.addEventListener("resize", this.scheduleLayout);
                 this.followScroll = event => {
                     const el = event.target === document ? document.scrollingElement : event.target;
                     if (!el || el.clientWidth < window.innerWidth * .65 || el.clientHeight < window.innerHeight * .45) return;
-                    const offset = Math.max(0, el.scrollTop || 0);
-                    // Move the entire frame once. Combining transform and clipping
-                    // used to hide the banner twice as quickly as the page moved.
-                    target.style.setProperty("top", "calc(7vh - " + Math.min(offset, window.innerHeight) + "px)", "important");
+                    offset = Math.max(0, el.scrollTop || 0);
+                    this.scheduleLayout();
                 };
                 document.addEventListener("scroll", this.followScroll, true);
                 this.followScroll({target:document});
+                syncLayout();
             }
             this.currentTarget = target;
             target.classList.add(targetClass);
@@ -4856,6 +4885,9 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             this.currentLogo = undefined;
             this.currentNativeLogo = undefined;
             this.currentYouTubeMask = undefined;
+            if (this.scheduleLayout) window.removeEventListener("resize", this.scheduleLayout);
+            if (this.layoutFrame) window.cancelAnimationFrame(this.layoutFrame);
+            this.layoutFrame = this.scheduleLayout = undefined;
             this.bannerObserver?.disconnect();
             this.bannerObserver = undefined;
             if (this.mountBanner) {
