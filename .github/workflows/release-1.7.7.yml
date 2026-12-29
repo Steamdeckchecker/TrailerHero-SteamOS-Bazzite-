@@ -9,9 +9,9 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          ref: 0db9350c28599103d4ef1fd3a2d3f681117d141b
+          ref: 23e8a68bc006d85fd6b75698a0e50dfed391cf67
           persist-credentials: false
       - name: Build and verify SteamOS installer
         run: |
@@ -40,5 +40,5 @@ jobs:
 
           **Installation:** Install TrailerHero-v1.7.7_Installer.zip via Decky and restart Steam. Automated tests only. On-device verification on SteamOS and Bazzite is pending.
           NOTES
-          gh release create v1.7.7 "$RUNNER_TEMP/TrailerHero-v1.7.7_Installer.zip" --target 0db9350c28599103d4ef1fd3a2d3f681117d141b --title "TrailerHero v1.7.7 – Decky Loader 4.0" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create v1.7.7 "$RUNNER_TEMP/TrailerHero-v1.7.7_Installer.zip" --target 23e8a68bc006d85fd6b75698a0e50dfed391cf67 --title "TrailerHero v1.7.7 – Decky Loader 4.0" --notes-file "$RUNNER_TEMP/notes.md"
           gh release view v1.7.7 --json assets,url
