@@ -17,6 +17,10 @@ jobs:
         run: |
           npm run build
           npm test
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/base.zip" "https://github.com/Steamdeckchecker/TrailerHero-SteamOS-Bazzite-/releases/download/176/TrailerHero-v1.7.6.zip"
+          echo "6ccc240d3b14ee48b5a25253140a33688ac6aece953c920904d86ba4af931e05  $RUNNER_TEMP/base.zip" | sha256sum --check
+          unzip -j "$RUNNER_TEMP/base.zip" TrailerHero/deno TrailerHero/ffmpeg TrailerHero/yt-dlp
+          chmod 755 deno ffmpeg yt-dlp
           python3 scripts/package-release.py --output-dir "$RUNNER_TEMP"
           unzip -t "$RUNNER_TEMP/TrailerHero-v1.7.7_Installer.zip"
       - name: Publish release
