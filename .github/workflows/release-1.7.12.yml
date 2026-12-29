@@ -1,0 +1,73 @@
+name: Publish TrailerHero 1.7.12
+on:
+  push:
+    branches: ['release/trailerhero-v1.7.12']
+    paths: ['.github/workflows/release-1.7.12.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: f76de7e9c8252aa4010f72f5e5d85ae93ffb3e1f
+          persist-credentials: false
+      - name: Build and verify SteamOS installer
+        run: |
+          npm run build
+          npm test
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/base.zip" "https://github.com/Steamdeckchecker/TrailerHero-SteamOS-Bazzite-/releases/download/176/TrailerHero-v1.7.6.zip"
+          echo "6ccc240d3b14ee48b5a25253140a33688ac6aece953c920904d86ba4af931e05  $RUNNER_TEMP/base.zip" | sha256sum --check
+          python3 - <<'PY'
+          import hashlib, os, zipfile, pathlib
+          tmp=pathlib.Path(os.environ["RUNNER_TEMP"])
+          manifest={".playhub-release.json":["14e0a68ef79bad06ca95849c16902008b4bf11c3d41fde8f9850cdeae10e95ed",False,[2026,12,29,12,25,24],2175008768],"CHANGELOG_DE.md":["0031ceb7d54cdf1965c9a6869d96d801d1a7d112c6a660a78736020145229ac5",False,[2026,12,29,12,25,24],2175008768],"CHANGELOG_EN.md":["de9ab4069485c3a86f0069602e502c2df501f290237e8d1dad963aece4648757",False,[2026,12,29,12,25,24],2175008768],"FFMPEG-BUILD.md":["d743b4dac742fe5c2c190869281e64a218923820c1d010ff21cf9b793af7a8b8",True,[2026,9,24,10,13,18],2175008768],"FFMPEG-LGPL.txt":["b634ab5640e258563c536e658cad87080553df6f34f62269a21d554844e58bfe",True,[2026,9,24,10,13,30],2175008768],"FFMPEG-SOURCE-7.0.2.tar.xz":["8646515b638a3ad303e23af6a3587734447cb8fc0a0c064ecdb8e95c4fd8b389",True,[2026,9,24,10,13,30],2175008768],"LICENSE":["a759dfb248c06c33a8c34582d6f8f4842badead892caa7d4319ff82f549a1269",True,[2026,9,24,10,5,44],2175008768],"README.de.md":["ab60d7654504e8c8f6c0f0e2c76227bed45016dbe8ad3a340eb470901e958a77",False,[2026,12,29,12,25,24],2175008768],"README.md":["fbc94b36e326e206a3e60b6517edf54f52254d4ec5cb0acafafc392fdab2c4b6",False,[2026,12,29,12,25,24],2175008768],"STEAMOS.md":["0eed60a45361fa9ad2027cc8ff3b46479f12fc8505b68a7abacf1e39d3d90e27",True,[2026,9,24,19,53,34],2175008768],"THIRD-PARTY.md":["7cac4027b09bc1b13ec5efe826af2c17e3801052f3f38b30df9565c2b7ba6c74",True,[2026,9,24,10,13,16],2175008768],"deno":["ce6a052beb97c2b92de67077e3f3924ba7c9661ede0d8dc2f66a116a3c841f21",True,[2026,9,24,10,8,4],2179792896],"dist/index.js":["a4635b0d0ee16f78faf4e87ffad6f03c15dbc655ff3a5b2f24736a24f23279b4",False,[2026,12,29,12,26,30],2175008768],"ffmpeg":["855e3418b8b274cc2e07ee0c8faea81e9fa52865e63d4f83ce6739b0ff1e9d4f",True,[2026,9,24,10,13,30],2179792896],"main.py":["50da5bb79070b84aed81fc783866749dd0a02eb68a5bab639a753a880f12796b",False,[2026,12,29,12,25,24],2175008768],"package.json":["1c49f552e76e41e56dd011a6f790cc56bb64c49d6df6cad0556af354b64a0217",False,[2026,12,29,12,25,24],2175008768],"plugin.json":["46a519310dc9fb9690dee996b477331ce26cfb60621de8f4acf97b39d67b9474",True,[2026,9,24,10,5,46],2175008768],"screensaver/index.html":["4971096d89df843fc8e963439d6f9065944c25ceac88e4a8785b4976c2891f99",True,[2026,9,24,10,5,46],2175008768],"screensaver/main.js":["dc4403ad1996d1d3665b425bbd7fe5f4cfc2150ad0ab9be7b1a89b40e3e0f5c6",True,[2026,9,24,10,5,46],2175008768],"yt-dlp":["58162f9bfdc27458ea47bfcb311cf47028f17d8154a8bf7d689861d46399230a",True,[2026,9,24,10,8,2],2179792896]}
+          out=tmp/"TrailerHero-v1.7.12_Installer.zip"
+          with zipfile.ZipFile(tmp/"base.zip") as base, zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as archive:
+              root=zipfile.ZipInfo('TrailerHero/',(2026,12,29,12,26,30))
+              root.external_attr=0o10177200020
+              archive.writestr(root,b'',compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+              for path,(digest,unchanged,date,attrs) in manifest.items():
+                  item=zipfile.ZipInfo("TrailerHero/"+path,tuple(date))
+                  item.external_attr=attrs
+                  data=base.read(item.filename) if unchanged else pathlib.Path(path).read_bytes()
+                  if hashlib.sha256(data).hexdigest()!=digest: raise ValueError(path)
+                  archive.writestr(item,data,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+          with zipfile.ZipFile(out) as archive:
+              for path,(digest,*_) in manifest.items():
+                  if hashlib.sha256(archive.read("TrailerHero/"+path)).hexdigest()!=digest: raise ValueError(path)
+          print("Verified installer files:",len(manifest))
+          PY
+          sha256sum "$RUNNER_TEMP/TrailerHero-v1.7.12_Installer.zip"
+      - name: Publish and verify release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Deutsch
+          TrailerHero 1.7.12 für SteamOS und Bazzite mit Decky Loader 4.0
+
+          - Bei nativen Steam-Spielen läuft der Trailer hinter der Steam-Oberfläche. Statusleiste, Spielzeiten und Bedienelemente bleiben sichtbar.
+          - Der neue Hintergrundmodus nutzt die Bildschirmfläche und erhält das Seitenverhältnis. Bei Bedarf lässt er sich im Schnellzugriff über **Steam-Trailer als Hintergrund** umschalten.
+          - Verbesserte Erkennung von Spieleseiten und Hintergrundbildern. Decky übernimmt den Abruf der Trailer-Daten, wenn der Steam-Client sie nicht liefert.
+          - Zusätzliche Wiedergabediagnose im Schnellzugriff. Die Darstellung bei Steam-fremden Verknüpfungen bleibt erhalten.
+
+          **Installation** – TrailerHero-v1.7.12_Installer.zip herunterladen, in Decky über „Plugin aus ZIP installieren“ auswählen und Steam neu starten.
+
+          ## English
+          TrailerHero 1.7.12 for SteamOS and Bazzite with Decky Loader 4.0
+
+          - Native Steam trailers play behind the library interface, keeping the status bar, playtime and controls visible.
+          - Background mode preserves the video aspect ratio. Toggle **Steam trailers as background** in Quick Access to switch layouts.
+          - Improved game page and artwork detection. Decky retries trailer metadata requests if the Steam client cannot retrieve them.
+          - Added playback diagnostics in Quick Access. Non-Steam shortcuts retain their existing layout.
+
+          **Installation** – Download TrailerHero-v1.7.12_Installer.zip, choose “Install Plugin from ZIP” in Decky and restart Steam.
+          NOTES
+          file=TrailerHero-v1.7.12_Installer.zip
+          gh release create v1.7.12 "$RUNNER_TEMP/$file" --target f76de7e9c8252aa4010f72f5e5d85ae93ffb3e1f --title "TrailerHero v1.7.12 – Steam UI & Decky Loader 4.0" --notes-file "$RUNNER_TEMP/notes.md" --latest
+          gh release view v1.7.12 --json assets,url,isDraft,isPrerelease,tagName
+          gh release download v1.7.12 -p "$file" -D "$RUNNER_TEMP/verify"
+          cmp "$RUNNER_TEMP/$file" "$RUNNER_TEMP/verify/$file"
+          echo "Download verified"
