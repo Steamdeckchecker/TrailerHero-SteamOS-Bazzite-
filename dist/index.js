@@ -1895,7 +1895,7 @@ function isRuntimeSnapshot(value) {
 }
 function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
     const runtimeKey = "__trailerHeroRuntime";
-    const runtimeVersion = "1.7.9.1";
+    const runtimeVersion = "1.7.10.1";
     const styleId = "trailerhero-style";
     const videoClass = "trailerhero-video";
     const audioClass = "trailerhero-audio";
@@ -2814,13 +2814,26 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
         left: 0 !important;
         width: 100vw !important;
         height: min(41vh, 48vw) !important;
-        z-index: 3 !important;
+        z-index: 2147483000 !important;
         overflow: hidden !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
         pointer-events: none !important;
-        mask-image: linear-gradient(transparent, black 6%, black 76%, transparent);
+        background: transparent !important;
+        display: block !important;
+        opacity: 1 !important;
+        visibility: visible !important;
       }
       #trailerhero-route-banner * { pointer-events: none !important; }
-      #trailerhero-route-banner:not(.${readyClass}) { visibility: hidden; }
+      #trailerhero-route-banner video.${videoClass} {
+        display: block !important;
+        visibility: visible !important;
+        transform: none !important;
+        transition: opacity 450ms ease !important;
+      }
+      #trailerhero-route-banner video.${visibleClass} { opacity: 1 !important; }
+
 
       .${hostClass} {
         position: relative !important;
@@ -3112,6 +3125,11 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 steamAppSearchTitle: this.currentSteamAppSearchTitle,
                 needsYouTubeSearch: this.needsYouTubeSearch,
                 needsYouTubeDirectResolve: this.needsYouTubeDirectResolve,
+                videoInfo: this.currentVideo?.isConnected ? [
+                    this.currentVideo.videoWidth + "×" + this.currentVideo.videoHeight,
+                    (this.currentVideo.getVideoPlaybackQuality?.()?.totalVideoFrames ?? "–") + " frames",
+                    Math.round(this.currentVideo.getBoundingClientRect().height) + "px"
+                ].join(" · ") : undefined,
                 usesRouteBanner: this.usesRouteBanner,
                 metadataRequest: this.metadataRequest,
                 needsCompatibleTrailer: this.needsCompatibleTrailer,
@@ -3980,6 +3998,11 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                     return;
                 }
                 clearCandidateWatchdog();
+                if (options.steamMovieId && !video.videoWidth && !video.videoHeight && !options.compatible) {
+                    // A playable audio track alone can also emit canplay.
+                    this.lastPlaybackError = "Steam: audio only (0 × 0)";
+                    if (requestCompatible()) return;
+                }
                 if (readyCandidateIndex === candidateIndex) {
                     if (video.paused) {
                         video.play().catch(() => undefined);
@@ -4217,13 +4240,29 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
         }
         prepareHost(target) {
             if (target === this.banner) {
-                document.body.appendChild(target);
+                // Keep the banner outside Steam's translated/clipped body and
+                // inside an HTML fullscreen container when one is active.
+                const mountBanner = () => {
+                    const root = document.fullscreenElement || document.documentElement;
+                    if (target.parentElement !== root) root.appendChild(target);
+                };
+                mountBanner();
+                this.mountBanner = mountBanner;
+                document.addEventListener("fullscreenchange", mountBanner);
+                const syncDialog = () => {
+                    const modal = document.querySelector('[role="dialog"][aria-modal="true"],dialog[open]');
+                    target.style.setProperty("display", modal?.getClientRects().length ? "none" : "block", "important");
+                };
+                this.bannerObserver = new MutationObserver(syncDialog);
+                this.bannerObserver.observe(document.body, {subtree:true, childList:true, attributes:true, attributeFilter:["aria-modal","open"]});
+                syncDialog();
                 this.followScroll = event => {
                     const el = event.target === document ? document.scrollingElement : event.target;
                     if (!el || el.clientWidth < window.innerWidth * .65 || el.clientHeight < window.innerHeight * .45) return;
                     const offset = Math.max(0, el.scrollTop || 0);
-                    target.style.transform = "translateY(-" + Math.min(offset, window.innerHeight) + "px)";
-                    target.style.clipPath = "inset(" + offset + "px 0 0 0)";
+                    // Move the entire frame once. Combining transform and clipping
+                    // used to hide the banner twice as quickly as the page moved.
+                    target.style.setProperty("top", "calc(7vh - " + Math.min(offset, window.innerHeight) + "px)", "important");
                 };
                 document.addEventListener("scroll", this.followScroll, true);
                 this.followScroll({target:document});
@@ -4817,6 +4856,12 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             this.currentLogo = undefined;
             this.currentNativeLogo = undefined;
             this.currentYouTubeMask = undefined;
+            this.bannerObserver?.disconnect();
+            this.bannerObserver = undefined;
+            if (this.mountBanner) {
+                document.removeEventListener("fullscreenchange", this.mountBanner);
+                this.mountBanner = undefined;
+            }
             if (this.followScroll) {
                 document.removeEventListener("scroll", this.followScroll, true);
                 this.followScroll = undefined;
@@ -5037,6 +5082,7 @@ class TrailerHeroController {
         return {
             settings: this.settings,
             appId: this.appId,
+            videoInfo: this.videoInfo,
             usesRouteBanner: this.usesRouteBanner,
             status: this.status,
             trailerName: this.trailerName,
@@ -5657,6 +5703,7 @@ class TrailerHeroController {
         if (!result) {
             return;
         }
+        this.videoInfo = result.videoInfo;
         this.usesRouteBanner = result.usesRouteBanner;
         this.appId = result.appId;
         this.status = result.status;
@@ -7153,6 +7200,7 @@ function Content() {
             SP_JSX.jsxs("section", { className: "thQamCard thQamStatus", children: [
                 SP_JSX.jsx("div", { children: `Status: ${snapshot.status || "–"}` }),
                 snapshot.appId ? SP_JSX.jsx("div", { children: `AppID: ${snapshot.appId}${snapshot.usesRouteBanner ? " · Auto-Banner" : ""}` }) : null,
+                snapshot.videoInfo ? SP_JSX.jsx("div", { children: snapshot.videoInfo }) : null,
                 normalizeMenuAppId(snapshot.appId) && DFL.Navigation?.Navigate ?
                     SP_JSX.jsx(DFL.DialogButton, { focusable: true, className: "thQamButton",
                         onClick: () => {

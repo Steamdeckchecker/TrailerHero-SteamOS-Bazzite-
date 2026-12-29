@@ -1,5 +1,9 @@
 # Changelog – TrailerHero für SteamOS
 
+## Version 1.7.10
+
+- Auto-Banner vor der Steam-Oberfläche anzeigen, doppelte Beschneidung beim Scrollen entfernen und Videodaten im Schnellzugriff einblenden. Bei reinen Tonspuren wird die kompatible Steam-Version angefordert.
+
 ## Version 1.7.9
 
 - Eigener Trailerbereich auf erkannten Steam-Spieleseiten ohne nutzbares Hero-Bild. Im Schnellzugriff erscheint „Auto-Banner“.

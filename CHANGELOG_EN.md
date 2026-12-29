@@ -1,5 +1,9 @@
 # Changelog – TrailerHero for SteamOS
 
+## Version 1.7.10
+
+- Render the automatic banner above the library, avoid double clipping on scroll, show frame diagnostics and request compatible playback for audio-only Steam sources.
+
 ## Version 1.7.9
 
 - Use a dedicated trailer banner on native game routes without usable hero artwork. Quick Access shows “Auto-Banner” when active.

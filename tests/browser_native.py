@@ -1,10 +1,12 @@
 from imageio_ffmpeg import get_ffmpeg_exe
-import shutil
+import shutil, io, os
+from PIL import Image
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 import subprocess
 from base64 import b64encode
-src=Path('dist/index.js').read_text()
+baseline = os.getenv('CHECK_BASELINE')
+src=Path(baseline or 'dist/index.js').read_text()
 def section(a,b):return src[src.index(a):src.index(b,src.index(a))]
 js=section('const DEFAULT_SETTINGS =','const DEFAULT_TRIM_START_SECONDS')+section('const TRANSLATIONS =','function normalizeLocale(')+section('function trailerHeroRuntimeFactory(','function buildInstallScript(')
 subprocess.run([get_ffmpeg_exe(),'-loglevel','error','-y','-f','lavfi','-i','color=c=red:size=320x160:rate=10','-t','5','-c:v','libvpx','/tmp/179.webm'],check=True)
@@ -14,7 +16,7 @@ with sync_playwright() as pw:
  page=b.new_page(viewport={'width':1280,'height':800})
  errors=[]
  page.on('pageerror',lambda e: errors.append(str(e)))
- page.route('https://steamloopback.host/**',lambda r:r.fulfill(content_type='text/html',body='<html lang="de"><body style="margin:0"><div id="game" style="background:yellow;height:100vh">Steam</div><div style="height:600px"></div></body></html>'))
+ page.route('https://steamloopback.host/**',lambda r:r.fulfill(content_type='text/html',body='<html lang="de"><body style="margin:0"><div id="game" style="background:yellow;height:100vh;position:relative;z-index:500">Steam</div><div style="height:600px"></div></body></html>'))
  page.goto('https://steamloopback.host/routes/library/app/1091500')
  page.evaluate('url=>{'+js+'''\nwindow.url=url; window.fetch=async()=>({ok:true,text:async()=>JSON.stringify({4084710:{data:{movies:[{id:15,name:"Rayman",mp4:{max:"https://cdn.test/demo.webm"}}]}}})});
  window.appStore={GetAppOverviewByAppID:id=>({display_name:id===1091500?"Cyberpunk 2077":"Rayman"})};
@@ -26,7 +28,17 @@ with sync_playwright() as pw:
     page.evaluate("""()=>{document.getElementById('game').style.background='blue';history.pushState({},'', '/library/app/4084710');return window.__trailerHeroRuntime.scan()}""")
    page.wait_for_function("""id=>{const el=document.querySelector('#trailerhero-route-banner');const v=el?.querySelector('video');return el?.dataset.appid===String(id)&& v && v.currentTime>0 && !v.paused && +getComputedStyle(v).opacity>.9 && getComputedStyle(v).visibility==='visible'}""",arg=app,timeout=5000)
    assert page.evaluate("""()=>document.querySelectorAll("video").length===1 && document.elementFromPoint(500,200).id==="game" && window.__trailerHeroRuntime.trailerAudioEnabled""")
+   rgb=Image.open(io.BytesIO(page.screenshot())).convert("RGB").getpixel((640,200))
+   print("Screen pixel",app,rgb,flush=True)
+   if baseline:
+    assert rgb[0]>200 and rgb[1]>200 and rgb[2]<30, "expected old banner behind yellow page"
+    break
+   assert rgb[0]>130 and rgb[1]<40 and rgb[2]<40, "video obscured"
+   assert page.evaluate('window.__trailerHeroRuntime.snapshot().videoInfo.includes("320×160")')
    print(app,page.evaluate("""()=>{const r=window.__trailerHeroRuntime,v=r.currentVideo;return [r.status,r.trailerAudioEnabled,v.getBoundingClientRect().height,document.querySelectorAll('video').length,document.elementFromPoint(500,200).id]}"""))
+  if baseline:
+   print("1.7.9 reproduced: decoded frames hidden behind the page")
+   raise SystemExit(0)
   page.evaluate('window.scrollTo(0,480)')
   page.wait_for_function('document.querySelector("video").getBoundingClientRect().bottom<0',timeout=2000)
   page.evaluate("""()=>{history.pushState({},'','/library/home');return window.__trailerHeroRuntime.scan()}""")
