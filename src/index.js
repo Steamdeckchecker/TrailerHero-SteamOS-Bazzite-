@@ -1895,7 +1895,7 @@ function isRuntimeSnapshot(value) {
 }
 function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
     const runtimeKey = "__trailerHeroRuntime";
-    const runtimeVersion = "1.7.8.1";
+    const runtimeVersion = "1.7.9.1";
     const styleId = "trailerhero-style";
     const videoClass = "trailerhero-video";
     const audioClass = "trailerhero-audio";
@@ -2153,7 +2153,8 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
         let best, fallback;
         const staleTargets = new Set();
         for (const node of nodes) {
-            if (!(node instanceof HTMLElement) || /^(VIDEO|IFRAME|SOURCE|CANVAS)$/.test(node.tagName)) continue;
+            if (!(node instanceof HTMLElement) || /^(VIDEO|IFRAME|SOURCE|CANVAS)$/.test(node.tagName) ||
+                node.closest?.("#trailerhero-route-banner")) continue;
             const rect = node.getBoundingClientRect();
             const parent = node.parentElement;
             const image = node.tagName === "IMG";
@@ -2257,6 +2258,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
         // a React transition. Likewise reject collections grids and subpages.
         if (isLibraryOverviewRoute(activeRoute)) return false;
         const routeAppId = getGameDetailsRouteAppId(activeRoute);
+        if (routeAppId && document.getElementById?.("trailerhero-route-banner")?.dataset.appid === String(routeAppId)) return true;
         const hero = findHeroCandidate(routeAppId);
         if (routeAppId) {
             // The route + matching artwork is language independent. Do not wait
@@ -2804,6 +2806,22 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
         isolation: isolate !important;
       }
 
+      /* A dedicated surface for Steam's full-page or opaque artwork.
+         Keep the Steam header and the lower action rows accessible. */
+      #trailerhero-route-banner {
+        position: fixed !important;
+        top: 7vh !important;
+        left: 0 !important;
+        width: 100vw !important;
+        height: min(41vh, 48vw) !important;
+        z-index: 3 !important;
+        overflow: hidden !important;
+        pointer-events: none !important;
+        mask-image: linear-gradient(transparent, black 6%, black 76%, transparent);
+      }
+      #trailerhero-route-banner * { pointer-events: none !important; }
+      #trailerhero-route-banner:not(.${readyClass}) { visibility: hidden; }
+
       .${hostClass} {
         position: relative !important;
         overflow: hidden !important;
@@ -3094,6 +3112,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 steamAppSearchTitle: this.currentSteamAppSearchTitle,
                 needsYouTubeSearch: this.needsYouTubeSearch,
                 needsYouTubeDirectResolve: this.needsYouTubeDirectResolve,
+                usesRouteBanner: this.usesRouteBanner,
                 metadataRequest: this.metadataRequest,
                 needsCompatibleTrailer: this.needsCompatibleTrailer,
                 compatibleSourceAppId: this.compatibleSourceAppId,
@@ -3117,6 +3136,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             };
         }
         destroy() {
+            this.destroyed = true;
             this.requestToken += 1;
             this.observer?.disconnect();
             if (this.scanTimer) {
@@ -3316,6 +3336,17 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 label.textContent = rt(this.trailerAudioEnabled ? "themeDeckAudio" : "trailerAudio");
             }
         }
+        routeBanner(appId) {
+            if (!document.createElement || !document.body?.appendChild) return undefined;
+            if (this.banner?.dataset.appid !== String(appId)) {
+                this.banner?.remove();
+                this.banner = document.createElement("div");
+                this.banner.id = "trailerhero-route-banner";
+                this.banner.dataset.appid = String(appId);
+                this.banner.setAttribute("aria-hidden", "true");
+            }
+            return {appId, element:this.banner};
+        }
         queueScan() {
             if (this.scanQueued) {
                 return;
@@ -3327,6 +3358,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             }, scanQueueDelayMs);
         }
         async scan() {
+            if (this.destroyed) return;
             // A failed/unloaded optional screensaver must not suppress game-page
             // playback forever. Only a recently confirmed native state can pause it.
             if (window.__trailerHeroScreensaverActive === true &&
@@ -3364,7 +3396,14 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 this.status = rt("waitingGamePage");
                 return;
             }
-            const hero = findHeroCandidate(locationAppId);
+            let hero = findHeroCandidate(locationAppId);
+            const nativeRoute = detailRoute && !isLikelyNonSteamShortcutAppId(locationAppId);
+            // Steam may draw artwork in a full-screen layer, an opaque texture,
+            // or a pseudo-element. Never change the layout of a full-page container.
+            if (nativeRoute && (!hero || hero.element.getBoundingClientRect().height > window.innerHeight * .86)) {
+                hero = this.routeBanner(locationAppId);
+            }
+            this.usesRouteBanner = Boolean(hero && hero.element === this.banner);
             const appId = locationAppId ?? hero?.appId;
             if (!appId || !hero) {
                 this.currentAppId = appId;
@@ -3460,6 +3499,10 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             this.pendingTarget = hero.element;
             this.pendingRequestToken = token;
             const trailer = await this.getTrailer(appId, this.currentSourceAppId);
+            if (hero.element === this.banner && (detectLocationAppId() !== appId || isTrailerHeroSettingsSurface())) {
+                this.clearPendingRequest(token);
+                return;
+            }
             if (token !== this.requestToken) {
                 this.clearPendingRequest(token);
                 return;
@@ -4173,6 +4216,18 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             this.status = rt("loadingYouTubeTrailer");
         }
         prepareHost(target) {
+            if (target === this.banner) {
+                document.body.appendChild(target);
+                this.followScroll = event => {
+                    const el = event.target === document ? document.scrollingElement : event.target;
+                    if (!el || el.clientWidth < window.innerWidth * .65 || el.clientHeight < window.innerHeight * .45) return;
+                    const offset = Math.max(0, el.scrollTop || 0);
+                    target.style.transform = "translateY(-" + Math.min(offset, window.innerHeight) + "px)";
+                    target.style.clipPath = "inset(" + offset + "px 0 0 0)";
+                };
+                document.addEventListener("scroll", this.followScroll, true);
+                this.followScroll({target:document});
+            }
             this.currentTarget = target;
             target.classList.add(targetClass);
             this.currentHost = target;
@@ -4762,6 +4817,11 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             this.currentLogo = undefined;
             this.currentNativeLogo = undefined;
             this.currentYouTubeMask = undefined;
+            if (this.followScroll) {
+                document.removeEventListener("scroll", this.followScroll, true);
+                this.followScroll = undefined;
+            }
+            if (this.currentHost?.id === "trailerhero-route-banner") this.currentHost.remove();
             this.currentHost = undefined;
             this.currentMediaAppId = undefined;
             this.currentMediaSignature = undefined;
@@ -4977,6 +5037,7 @@ class TrailerHeroController {
         return {
             settings: this.settings,
             appId: this.appId,
+            usesRouteBanner: this.usesRouteBanner,
             status: this.status,
             trailerName: this.trailerName,
             gameTitle: this.gameTitle,
@@ -5596,6 +5657,7 @@ class TrailerHeroController {
         if (!result) {
             return;
         }
+        this.usesRouteBanner = result.usesRouteBanner;
         this.appId = result.appId;
         this.status = result.status;
         this.trailerName = result.trailerName;
@@ -7090,7 +7152,7 @@ function Content() {
         SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { className: "thQam", "flow-children": "column", children: [
             SP_JSX.jsxs("section", { className: "thQamCard thQamStatus", children: [
                 SP_JSX.jsx("div", { children: `Status: ${snapshot.status || "–"}` }),
-                snapshot.appId ? SP_JSX.jsx("div", { children: `AppID: ${snapshot.appId}` }) : null,
+                snapshot.appId ? SP_JSX.jsx("div", { children: `AppID: ${snapshot.appId}${snapshot.usesRouteBanner ? " · Auto-Banner" : ""}` }) : null,
                 normalizeMenuAppId(snapshot.appId) && DFL.Navigation?.Navigate ?
                     SP_JSX.jsx(DFL.DialogButton, { focusable: true, className: "thQamButton",
                         onClick: () => {

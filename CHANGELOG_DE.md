@@ -1,5 +1,9 @@
 # Changelog – TrailerHero für SteamOS
 
+## Version 1.7.9
+
+- Eigener Trailerbereich auf erkannten Steam-Spieleseiten ohne nutzbares Hero-Bild. Im Schnellzugriff erscheint „Auto-Banner“.
+
 ## Version 1.7.8
 
 - Erkennt weitere Steam-Bibliotheksbilder und zwischengespeicherte Hintergrundbilder.

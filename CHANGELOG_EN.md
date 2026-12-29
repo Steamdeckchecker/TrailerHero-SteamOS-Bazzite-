@@ -1,5 +1,9 @@
 # Changelog – TrailerHero for SteamOS
 
+## Version 1.7.9
+
+- Use a dedicated trailer banner on native game routes without usable hero artwork. Quick Access shows “Auto-Banner” when active.
+
 ## Version 1.7.8
 
 - Recognize additional Steam library artwork and cached backgrounds.

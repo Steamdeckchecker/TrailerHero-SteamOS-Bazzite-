@@ -1,0 +1,41 @@
+from imageio_ffmpeg import get_ffmpeg_exe
+import shutil
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+import subprocess
+from base64 import b64encode
+src=Path('dist/index.js').read_text()
+def section(a,b):return src[src.index(a):src.index(b,src.index(a))]
+js=section('const DEFAULT_SETTINGS =','const DEFAULT_TRIM_START_SECONDS')+section('const TRANSLATIONS =','function normalizeLocale(')+section('function trailerHeroRuntimeFactory(','function buildInstallScript(')
+subprocess.run([get_ffmpeg_exe(),'-loglevel','error','-y','-f','lavfi','-i','color=c=red:size=320x160:rate=10','-t','5','-c:v','libvpx','/tmp/179.webm'],check=True)
+video='data:video/webm;base64,'+b64encode(Path('/tmp/179.webm').read_bytes()).decode()
+with sync_playwright() as pw:
+ b=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'),args=['--disable-dev-shm-usage','--autoplay-policy=no-user-gesture-required'])
+ page=b.new_page(viewport={'width':1280,'height':800})
+ errors=[]
+ page.on('pageerror',lambda e: errors.append(str(e)))
+ page.route('https://steamloopback.host/**',lambda r:r.fulfill(content_type='text/html',body='<html lang="de"><body style="margin:0"><div id="game" style="background:yellow;height:100vh">Steam</div><div style="height:600px"></div></body></html>'))
+ page.goto('https://steamloopback.host/routes/library/app/1091500')
+ page.evaluate('url=>{'+js+'''\nwindow.url=url; window.fetch=async()=>({ok:true,text:async()=>JSON.stringify({4084710:{data:{movies:[{id:15,name:"Rayman",mp4:{max:"https://cdn.test/demo.webm"}}]}}})});
+ window.appStore={GetAppOverviewByAppID:id=>({display_name:id===1091500?"Cyberpunk 2077":"Rayman"})};
+ trailerHeroRuntimeFactory({...DEFAULT_SETTINGS,defaultAudio:'trailer',logoAssistEnabled:false,delaySeconds:0.1,preferredSources:{1091500:'local'},localTrailers:{1091500:{videoUrl:url,title:"Cyberpunk"}},trimStartOverrides:{1091500:0,4084710:0},trimEndOverrides:{1091500:0,4084710:0}},TRANSLATIONS)}''',video)
+ page.route('https://cdn.test/**',lambda r:r.fulfill(content_type='video/webm',body=Path('/tmp/179.webm').read_bytes()))
+ try:
+  for app in [1091500,4084710]:
+   if app==4084710:
+    page.evaluate("""()=>{document.getElementById('game').style.background='blue';history.pushState({},'', '/library/app/4084710');return window.__trailerHeroRuntime.scan()}""")
+   page.wait_for_function("""id=>{const el=document.querySelector('#trailerhero-route-banner');const v=el?.querySelector('video');return el?.dataset.appid===String(id)&& v && v.currentTime>0 && !v.paused && +getComputedStyle(v).opacity>.9 && getComputedStyle(v).visibility==='visible'}""",arg=app,timeout=5000)
+   assert page.evaluate("""()=>document.querySelectorAll("video").length===1 && document.elementFromPoint(500,200).id==="game" && window.__trailerHeroRuntime.trailerAudioEnabled""")
+   print(app,page.evaluate("""()=>{const r=window.__trailerHeroRuntime,v=r.currentVideo;return [r.status,r.trailerAudioEnabled,v.getBoundingClientRect().height,document.querySelectorAll('video').length,document.elementFromPoint(500,200).id]}"""))
+  page.evaluate('window.scrollTo(0,480)')
+  page.wait_for_function('document.querySelector("video").getBoundingClientRect().bottom<0',timeout=2000)
+  page.evaluate("""()=>{history.pushState({},'','/library/home');return window.__trailerHeroRuntime.scan()}""")
+  assert page.locator('#trailerhero-route-banner,video').count()==0
+  page.evaluate("""()=>{history.pushState({},'','/library/app/1091500/achievements');return window.__trailerHeroRuntime.scan()}""")
+  assert page.locator('#trailerhero-route-banner,video').count()==0
+  page.evaluate('window.__trailerHeroRuntime.destroy()')
+  assert not errors,errors
+  print('scroll, Home, achievements, unload OK')
+ finally:
+  print(errors,page.evaluate('window.__trailerHeroRuntime?.status'))
+  b.close()
