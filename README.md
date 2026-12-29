@@ -6,7 +6,7 @@
 
 **English** · [Deutsch](README.de.md)
 
-This SteamOS x86-64 adaptation of [LoZazaMastro's TrailerHero](https://github.com/LoZazaMastro/TrailerHero) turns the hero artwork on a game's Steam library page into a trailer after a short delay. It works with Steam games and non-Steam shortcuts. The working SteamOS 1.7.3 build is the basis for version **1.7.4**, which adds the installed-games-only bulk download option.
+This SteamOS x86-64 adaptation of [LoZazaMastro's TrailerHero](https://github.com/LoZazaMastro/TrailerHero) turns the hero artwork on a game's Steam library page into a trailer after a short delay. It works with Steam games and non-Steam shortcuts. **1.7.7** targets Decky Loader 4.0. Open a game page and use the new TrailerHero quick access button if the game menu entry is missing.
 
 ## Features
 
@@ -27,9 +27,9 @@ This SteamOS x86-64 adaptation of [LoZazaMastro's TrailerHero](https://github.co
 
 ## Install or update
 
-1. Download `TrailerHero-v1.7.4_Installer.zip` from the release and copy it to the Steam Deck. **Keep the ZIP intact.**
+1. Download `TrailerHero-v1.7.7_Installer.zip` and copy it to the Steam Deck. **Keep the ZIP intact.**
 2. Open Decky's settings, enable **Developer Mode**, then use **Install Plugin from ZIP** and choose the file. Depending on Decky version, the wording may differ slightly.
-3. Restart Steam/Decky after installing, especially when updating from version 1.7.3. Open a game's library page and give the artwork a few seconds to transition.
+3. Restart Steam/Decky after installing. Open a game's library page and give the artwork a few seconds to transition.
 
 If your Decky version does not provide ZIP installation, extract the archive and place its contained `TrailerHero` folder at `/home/deck/homebrew/plugins/TrailerHero/`. The folder must directly contain `plugin.json`, `main.py`, and `dist/index.js`. Restart Decky afterward.
 
@@ -58,3 +58,4 @@ npm run package
 ```
 
 This adaptation is based on **TrailerHero by LoZazaMastro**. See [LICENSE](LICENSE) and [THIRD-PARTY.md](THIRD-PARTY.md) for licenses of the plugin and bundled tools. For further SteamOS details, see [STEAMOS.md](STEAMOS.md).
+

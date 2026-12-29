@@ -110,7 +110,7 @@ function insertPluginSection(React, tree, entry) {
 
 // TrailerHero 1.5.1 — recovered JavaScript source; see SOURCE_RECOVERY.md.
 const manifest = {"name":"TrailerHero"};
-const API_VERSION = 2;
+const API_VERSION = 3;
 const internalAPIConnection = window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit;
 if (!internalAPIConnection) {
     throw new Error('[@decky/api]: Failed to connect to the loader as as the loader API was not initialized. This is likely a bug in Decky Loader.');
@@ -120,8 +120,8 @@ try {
     api = internalAPIConnection.connect(API_VERSION, manifest.name);
 }
 catch {
-    api = internalAPIConnection.connect(1, manifest.name);
-    console.warn(`[@decky/api] Requested API version ${API_VERSION} but the running loader only supports version 1. Some features may not work.`);
+    try { api = internalAPIConnection.connect(2, manifest.name); }
+    catch { api = internalAPIConnection.connect(1, manifest.name); }
 }
 if (api._version != API_VERSION) {
     console.warn(`[@decky/api] Requested API version ${API_VERSION} but the running loader only supports version ${api._version}. Some features may not work.`);
@@ -209,12 +209,13 @@ function FaCheck (props) { return GenIcon({"tag":"svg","attr":{"viewBox":"0 0 51
 
 const SETTINGS_KEY = "trailerhero.settings.v1";
 const DEFAULT_SETTINGS = {
-    settingsVersion: 13,
+    settingsVersion: 14,
     screensaverAudio: false,
     enabled: true,
     delaySeconds: 3,
     opacity: 1,
     qualityHeight: 2160,
+    downloadInstalledOnly: false,
     blockedApps: [],
     logoAssistEnabled: true,
     stopOnLaunchEnabled: true,
@@ -254,6 +255,7 @@ const cacheScreensaverAsset = callable("cache_screensaver_asset");
 const getLocalTrailer = callable("get_local_trailer");
 const getSteamTrailerPreview = callable("get_steam_trailer_preview");
 const getSteamTrailerPreviewStatus = callable("get_steam_trailer_preview_status");
+const getSteamCompatibleTrailer = callable("get_steam_compatible_trailer");
 const reportFrontendError = callable("report_frontend_error");
 const getYouTubeTrailerPreview = callable("get_youtube_trailer_preview");
 const getLocalTrailerPickerStart = callable("get_local_trailer_picker_start");
@@ -285,6 +287,7 @@ function parseSettings() {
             qualityHeight: parsedVersion >= 4 && QUALITY_OPTIONS.includes(parsed.qualityHeight ?? 0)
                 ? parsed.qualityHeight ?? DEFAULT_SETTINGS.qualityHeight
                 : DEFAULT_SETTINGS.qualityHeight,
+            downloadInstalledOnly: parsed.downloadInstalledOnly === true,
             blockedApps: Array.isArray(parsed.blockedApps)
                 ? parsed.blockedApps.filter((appid) => Number.isInteger(appid))
                 : [],
@@ -432,6 +435,7 @@ const TRANSLATIONS = {
         saveTrims: "Save video trims",
         saveYouTubeLink: "Save YouTube link",
         searchTrailerForApp: "Searching trailer for app {appId}",
+        preparingCompatibleTrailer: "Preparing a compatible Steam trailer…",
         searchingSteamStore: "Searching Steam trailer for {title}",
         searchingYouTube: "Searching YouTube for {title}",
         searchingYouTubeTrailer: "Searching YouTube trailer: {title}",
@@ -488,6 +492,8 @@ const TRANSLATIONS = {
         deleteLocalTrailer: "Delete saved trailer",
         deleteFile: "Delete file",
         downloadAll: "Download all trailers",
+        downloadInstalledOnly: "Download trailers only for installed games",
+        noInstalledGames: "No installed games found in the local Steam library",
         deleteAll: "Delete all saved trailers",
         cleanupTrailers: "Delete unassigned trailer files",
         currentStorage: "Storage: {value}",
@@ -1172,6 +1178,7 @@ const TRANSLATIONS = {
         saveTrims: "Videoschnitte speichern",
         saveYouTubeLink: "YouTube-Link speichern",
         searchTrailerForApp: "Suche Trailer für App {appId}",
+        preparingCompatibleTrailer: "Bereite kompatiblen Steam-Trailer vor …",
         searchingYouTube: "Suche YouTube nach {title}",
         searchingYouTubeTrailer: "Suche YouTube-Trailer: {title}",
         source: "Quelle: {value}",
@@ -1244,6 +1251,8 @@ const TRANSLATIONS = {
         importTrailer: "Videodatei importieren",
         deleteLocalTrailer: "Gespeicherten Trailer löschen",
         downloadAll: "Alle Trailer herunterladen",
+        downloadInstalledOnly: "Trailer nur für installierte Spiele herunterladen",
+        noInstalledGames: "Keine installierten Spiele in der lokalen Steam-Bibliothek gefunden",
         deleteAll: "Alle gespeicherten Trailer löschen",
         cleanupTrailers: "Nicht zugewiesene Trailer-Dateien löschen",
         currentStorage: "Speicher: {value}",
@@ -1885,7 +1894,7 @@ function isRuntimeSnapshot(value) {
 }
 function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
     const runtimeKey = "__trailerHeroRuntime";
-    const runtimeVersion = "1.7.1.1";
+    const runtimeVersion = "1.7.7.1";
     const styleId = "trailerhero-style";
     const videoClass = "trailerhero-video";
     const audioClass = "trailerhero-audio";
@@ -2010,7 +2019,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
         const text = String(value || "");
         const patterns = [
             /\/(?:routes\/)?library\/(?:app\/)?(\d{1,10})\/?(?=[?#\s]|$)/i,
-            /\/(?:routes\/)?library\/collection\/[^/?#\s]+\/(\d{1,10})\/?(?=[?#\s]|$)/i
+            /\/(?:routes\/)?library\/collection\/[^/?#\s]+\/(?:app\/)?(\d{1,10})\/?(?=[?#\s]|$)/i
         ];
         for (const pattern of patterns) {
             const match = text.match(pattern);
@@ -2027,7 +2036,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             /steam:\/\/(?:nav\/games\/details|rungameid|store)\/(\d{1,10})(?:[/?#]|$)/i,
             /[?&#](?:appid|appId|app_id)=(\d{1,10})(?:[&#]|$)/i,
             /(?:steam\/apps|store_item_assets\/steam\/apps|steamcommunity\/public\/images\/apps|\/assets)\/(\d{1,10})(?:\/|$)/i,
-            /(?:config\/grid|config\\grid|\/grid\/|\\grid\\)(\d{1,10})(?:[._a-z-]|$)/i,
+            /(?:config\/grid\/|config\\grid|\/grid\/|\\grid\\)(\d{1,10})(?:[._a-z-]|$)/i,
             /\/customimages\/(\d{1,10})(?:[a-z_]*)(?:[._/?#-]|$)/i
         ];
         for (const pattern of patterns) {
@@ -2080,7 +2089,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
     function getElementAssetText(element) {
         return [
             element.getAttribute("style") ?? "",
-            element.getAttribute("src") ?? "",
+            element.currentSrc || element.getAttribute("src") || "",
             element.getAttribute("href") ?? "",
             getComputedStyle(element).backgroundImage
         ].join(" ");
@@ -2116,6 +2125,10 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
     }
     function findHeroCandidate(preferredAppId = detectLocationAppId()) {
         const nodes = Array.from(document.querySelectorAll([
+            "img[srcset]",
+            "img[src*='/grid/']",
+            "[style*='/grid/']",
+            "[class*='Hero'][style]",
             "[style*='steam/apps']",
             "[style*='store_item_assets']",
             "[style*='/assets/']",
@@ -2130,12 +2143,15 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
         ].join(","))).slice(0, 900);
         let best;
         for (const node of nodes) {
+            if (node.tagName === "IMG" && !isUsableRect(node.getBoundingClientRect())) continue;
             const assetText = getElementAssetText(node);
             const appId = extractAppIdFromText(assetText);
             if (!appId || (preferredAppId && appId !== preferredAppId)) {
                 continue;
             }
-            const target = node.tagName === "IMG" ? node.parentElement : node;
+            const parent = node.parentElement;
+            const target = node.tagName !== "IMG" ? node :
+                parent?.tagName === "PICTURE" ? parent.parentElement : parent;
             if (!(target instanceof HTMLElement)) {
                 continue;
             }
@@ -3026,7 +3042,8 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 JSON.stringify(previousSettings.crtOverrides) !== JSON.stringify(settings.crtOverrides) ||
                 JSON.stringify(previousSettings.youtubeVideos) !== JSON.stringify(settings.youtubeVideos) ||
                 JSON.stringify(previousSettings.youtubeQueries) !== JSON.stringify(settings.youtubeQueries) ||
-                JSON.stringify(previousSettings.localTrailers) !== JSON.stringify(settings.localTrailers)) {
+                JSON.stringify(previousSettings.localTrailers) !== JSON.stringify(settings.localTrailers) ||
+                JSON.stringify(previousSettings.compatibleTrailers) !== JSON.stringify(settings.compatibleTrailers)) {
                 this.trailerCache.clear();
                 this.cleanupVideo(true);
             }
@@ -3049,6 +3066,9 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 steamAppSearchTitle: this.currentSteamAppSearchTitle,
                 needsYouTubeSearch: this.needsYouTubeSearch,
                 needsYouTubeDirectResolve: this.needsYouTubeDirectResolve,
+                needsCompatibleTrailer: this.needsCompatibleTrailer,
+                compatibleSourceAppId: this.compatibleSourceAppId,
+                compatibleMovieId: this.compatibleMovieId,
                 youtubeDirectResolveKey: this.youtubeDirectResolveKey,
                 youtubeVideoId: this.currentYouTubeVideoId,
                 preferredSource: this.preferredSource,
@@ -3061,6 +3081,8 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 previewUrl: this.currentPreviewUrl,
                 previewCandidates: this.currentPreviewCandidates ?? [],
                 trailerAudioEnabled: this.trailerAudioEnabled,
+                trailerAudioActive: Boolean(this.trailerAudioEnabled &&
+                    (this.currentVideo?.isConnected || this.currentFrame?.isConnected)),
                 trimStartSeconds: this.currentAppId ? this.getTrimStart(this.currentAppId) : defaultTrimStartSeconds,
                 trimEndSeconds: this.currentAppId ? this.getTrimEnd(this.currentAppId) : defaultTrimEndSeconds
             };
@@ -3182,9 +3204,12 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             const hasVideo = Boolean(this.currentVideo?.isConnected);
             const hasFrame = Boolean(this.currentFrame?.isConnected);
             if (enabled && !hasVideo && !hasFrame) {
+                // Die Voreinstellung gilt bereits vor dem Laden des nächsten Trailers.
+                this.trailerAudioEnabled = true;
                 return false;
             }
-            if (this.trailerAudioEnabled === enabled) {
+            if (this.trailerAudioEnabled === enabled && (!enabled || this.audioActivityTimer)) {
+                this.applyCurrentMediaAudioState();
                 this.updateAudioHint();
                 return hasVideo || hasFrame;
             }
@@ -3433,8 +3458,15 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             }
             this.currentTrailerName = trailer.name;
             this.needsYouTubeSearch = false;
+            if (this.settings.compatibleTrailers?.[`${trailer.sourceAppId}:${trailer.selectedMovieId}`]?.failed) {
+                this.status = rt("steamTrailerNotPlayable");
+                return;
+            }
             this.attachVideo(hero.element, appId, this.orderCandidates(trailer.candidates), token, {
-                mediaSignature: desiredMediaSignature
+                mediaSignature: desiredMediaSignature,
+                steamMovieId: trailer.selectedMovieId,
+                sourceAppId: trailer.sourceAppId,
+                compatible: Boolean(this.settings.compatibleTrailers?.[`${trailer.sourceAppId}:${trailer.selectedMovieId}`]?.url)
             });
         }
         getPreferredSource(appId) {
@@ -3602,8 +3634,14 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 if (movie.dash_av1) {
                     candidates.push(movie.dash_av1);
                 }
-                candidates.push(...directMovieFiles.map((file) => `${sharedBase}/${file}`));
-                candidates.push(...directMovieFiles.map((file) => `${cdnBase}/${file}`));
+                // Neuere Store-Trailer haben nur HLS/DASH. Die alten geratenen
+                // movie*.mp4-Adressen existieren für diese Filme nicht.
+                if (!candidates.length) {
+                    candidates.push(...directMovieFiles.map((file) => `${sharedBase}/${file}`));
+                    candidates.push(...directMovieFiles.map((file) => `${cdnBase}/${file}`));
+                }
+                const compatible = this.settings.compatibleTrailers?.[`${sourceAppId}:${movieId}`];
+                if (compatible?.url) candidates.unshift(compatible.url);
                 return this.rememberTrailer(cacheKey, {
                     ok: true,
                     name: movie.name ?? rt("steamTrailer"),
@@ -3745,6 +3783,22 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             let candidateIndex = 0;
             let candidateAttempt = 0;
             let readyCandidateIndex = -1;
+            const requestCompatible = () => {
+                if (!options.steamMovieId || options.compatible || this.needsCompatibleTrailer) return false;
+                this.needsCompatibleTrailer = true;
+                this.compatibleSourceAppId = options.sourceAppId;
+                this.compatibleMovieId = options.steamMovieId;
+                clearCandidateWatchdog();
+                if (this.fadeTimer) {
+                    clearTimeout(this.fadeTimer);
+                    this.fadeTimer = undefined;
+                }
+                video.pause();
+                video.classList.remove(visibleClass);
+                host.classList.remove(readyClass);
+                this.status = rt("preparingCompatibleTrailer");
+                return true;
+            };
             const clearCandidateWatchdog = () => {
                 if (this.candidateWatchdog) {
                     clearTimeout(this.candidateWatchdog);
@@ -3761,6 +3815,20 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 video.pause();
                 video.classList.remove(visibleClass);
                 host.classList.remove(readyClass);
+                if (reason.startsWith("Steam video error 4:")) {
+                    // SteamOS can reject a 4K/AV1 stream after loading it. Try the
+                    // remaining low-resolution MP4 files before more 4K streams.
+                    const fallbackRank = (url) => {
+                        if (!/\.mp4(?:[?#]|$)/i.test(url)) return 4;
+                        if (/movie720(?:\.mp4|[?#])/i.test(url)) return 0;
+                        if (/movie480(?:\.mp4|[?#])/i.test(url)) return 1;
+                        if (/movie1080(?:\.mp4|[?#])/i.test(url)) return 2;
+                        return 3;
+                    };
+                    const rest = candidates.splice(candidateIndex + 1);
+                    rest.sort((left, right) => fallbackRank(left) - fallbackRank(right));
+                    candidates.push(...rest);
+                }
                 candidateIndex += 1;
                 tryCandidate();
             };
@@ -3778,6 +3846,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 const source = candidates[candidateIndex];
                 this.currentPreviewUrl = source;
                 if (!source) {
+                    if (requestCompatible()) return;
                     if (this.currentVideo === video) {
                         this.cleanupVideo();
                     }
@@ -3819,7 +3888,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 }, 8000);
             };
             const onCanPlay = () => {
-                if (token !== this.requestToken) {
+                if (token !== this.requestToken || this.needsCompatibleTrailer) {
                     return;
                 }
                 clearCandidateWatchdog();
@@ -3838,12 +3907,17 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 this.updateAudioHint(true);
                 this.seekPastIntro(video);
                 this.applyLowResCrt(host, video);
-                video.play().catch(() => {
+                const enableAudioAfterPlay = () => {
+                    if (token === this.requestToken && video.isConnected && readyCandidateIndex === candidateIndex) {
+                        this.setTrailerAudioEnabled(this.trailerAudioEnabled);
+                    }
+                };
+                video.play().then(enableAudioAfterPlay).catch(() => {
                     window.setTimeout(() => {
                         if (token !== this.requestToken || !video.isConnected || readyCandidateIndex !== candidateIndex) {
                             return;
                         }
-                        video.play().catch(() => {
+                        video.play().then(enableAudioAfterPlay).catch(() => {
                             this.status = rt("autoplayBlocked");
                         });
                     }, 300);
@@ -3866,6 +3940,10 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                     return;
                 }
                 const mediaError = video.error;
+                if (mediaError?.code === 4 && requestCompatible()) {
+                    this.lastPlaybackError = `Steam video error 4: ${mediaError.message ?? "unsupported decoder"}`;
+                    return;
+                }
                 advanceCandidate(`Steam video error ${mediaError?.code ?? 0}: ${mediaError?.message ?? "unknown media error"}`);
             };
             video.addEventListener("canplay", onCanPlay);
@@ -4036,6 +4114,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 }, this.settings.delaySeconds * 1000);
             };
             frame.addEventListener("load", () => {
+                this.applyCurrentMediaAudioState();
                 scheduleQualityRequests();
                 showFrame();
             }, { once: true });
@@ -4044,6 +4123,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             this.currentFrame = frame;
             this.currentMediaAppId = appId;
             this.currentMediaSignature = options.mediaSignature ?? this.getDesiredMediaSignature(appId);
+            this.setTrailerAudioEnabled(this.trailerAudioEnabled);
             this.updateAudioHint(true);
             this.status = rt("loadingYouTubeTrailer");
         }
@@ -4602,6 +4682,9 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             };
         }
         cleanupVideo(cancelPending = false) {
+            this.needsCompatibleTrailer = false;
+            this.compatibleSourceAppId = undefined;
+            this.compatibleMovieId = undefined;
             this.setTrailerAudioEnabled(false);
             this.removeAudioHint();
             if (cancelPending) {
@@ -4648,6 +4731,9 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 .forEach((element) => element.classList.remove(nativeLogoClass, visibleClass));
             document.querySelectorAll(`.${targetClass}`)
                 .forEach((element) => element.classList.remove(targetClass, readyClass, crtClass));
+            // Die manuelle Auswahl gilt für die aktuelle Spieleseite. Beim
+            // nächsten Trailer startet wieder die gespeicherte Voreinstellung.
+            this.trailerAudioEnabled = this.settings.defaultAudio === "trailer";
         }
     }
     const existing = window[runtimeKey];
@@ -4738,6 +4824,8 @@ class TrailerHeroController {
         this.youtubeSearchFailed = new Set();
         this.youtubeDirectStreams = {};
         this.youtubeDirectResolveInFlight = new Set();
+        this.compatibleTrailers = {};
+        this.compatibleResolveInFlight = new Set();
         this.steamAppSearchInFlight = new Set();
         this.steamAutoSearchFailures = {};
         this.bulkYouTubeInFlight = false;
@@ -4746,10 +4834,28 @@ class TrailerHeroController {
         this.trailerJobTimer = undefined;
         this.mounted = false;
         this.lastLocalRefresh = 0;
+        this.trailerAudioHasMedia = false;
+        this.themeDeckAudio = undefined;
+        this.themeDeckWasMuted = false;
+        this.handleTrailerAudioActivity = (event) => {
+            if (event.detail?.source !== "trailerhero") return;
+            this.trailerAudioHasMedia = event.detail.active === true;
+            this.syncThemeDeckAudio();
+        };
+        this.handleThemeDeckAudioEvent = () => this.syncThemeDeckAudio();
     }
     mount() {
         if (this.mounted) return;
         this.mounted = true;
+        window.addEventListener("playhub:now-playing-activity", this.handleTrailerAudioActivity);
+        this.themeDeckAudioTimer = window.setInterval(() => this.syncThemeDeckAudio(), 250);
+        // X-Umschaltungen im Steam-Fenster werden zeitnah abgefragt, falls
+        // dessen Aktivitätsereignis das Decky-Fenster nicht direkt erreicht.
+        this.themeDeckStatusTimer = window.setInterval(() => {
+            if (window.__themedeckSharedAudio?.isConnected && this.appId) {
+                void this.readRemoteStatus();
+            }
+        }, 750);
         void this.refreshLocalTrailers().finally(() => {
             if (this.mounted) void this.installOrUpdate();
         });
@@ -4757,6 +4863,17 @@ class TrailerHeroController {
     }
     unmount() {
         this.mounted = false;
+        this.trailerAudioHasMedia = false;
+        window.removeEventListener("playhub:now-playing-activity", this.handleTrailerAudioActivity);
+        if (this.themeDeckAudioTimer) {
+            window.clearInterval(this.themeDeckAudioTimer);
+            this.themeDeckAudioTimer = undefined;
+        }
+        if (this.themeDeckStatusTimer) {
+            window.clearInterval(this.themeDeckStatusTimer);
+            this.themeDeckStatusTimer = undefined;
+        }
+        this.releaseThemeDeckAudio();
         this.pendingInstall = false;
         this.runtimeUpdatePending = false;
         if (this.statusTimer) {
@@ -4774,6 +4891,31 @@ class TrailerHeroController {
         this.listeners.add(listener);
         listener(this.getSnapshot());
         return () => this.listeners.delete(listener);
+    }
+    releaseThemeDeckAudio() {
+        const audio = this.themeDeckAudio;
+        if (!audio) return;
+        audio.removeEventListener("volumechange", this.handleThemeDeckAudioEvent);
+        audio.removeEventListener("playing", this.handleThemeDeckAudioEvent);
+        audio.muted = this.themeDeckWasMuted;
+        this.themeDeckAudio = undefined;
+    }
+    syncThemeDeckAudio() {
+        // ThemeDeck 3.x veröffentlicht seinen Player im Decky-Fenster, setzt
+        // muted beim erneuten Abspielen aber selbst wieder auf false.
+        const audio = window.__themedeckSharedAudio;
+        const shouldMute = this.mounted && this.trailerAudioHasMedia && this.settings.enabled;
+        if (this.themeDeckAudio && (!shouldMute || this.themeDeckAudio !== audio || !audio?.isConnected)) {
+            this.releaseThemeDeckAudio();
+        }
+        if (!shouldMute || !audio?.isConnected || typeof audio.addEventListener !== "function") return;
+        if (this.themeDeckAudio !== audio) {
+            this.themeDeckAudio = audio;
+            this.themeDeckWasMuted = audio.muted;
+            audio.addEventListener("volumechange", this.handleThemeDeckAudioEvent);
+            audio.addEventListener("playing", this.handleThemeDeckAudioEvent);
+        }
+        if (!audio.muted) audio.muted = true;
     }
     pauseRuntimeUpdates() {
         this.runtimeUpdatePauseCount += 1;
@@ -4804,6 +4946,8 @@ class TrailerHeroController {
             steamMovies: this.steamMovies,
             previewUrl: this.previewUrl,
             previewCandidates: this.previewCandidates ?? [],
+            lastPlaybackError: this.lastPlaybackError,
+            trailerAudioActive: this.trailerAudioHasMedia,
             trimStartSeconds: this.trimStartSeconds,
             trimEndSeconds: this.trimEndSeconds,
             bulkYouTubeInFlight: this.bulkYouTubeInFlight,
@@ -5307,7 +5451,8 @@ class TrailerHeroController {
             ...this.settings,
             steamAutoSearchFailures: this.steamAutoSearchFailures,
             youtubeDirectStreams: this.youtubeDirectStreams,
-            localTrailers: this.localTrailers
+            localTrailers: this.localTrailers,
+            compatibleTrailers: this.compatibleTrailers
         };
     }
     async installOrUpdate() {
@@ -5408,6 +5553,9 @@ class TrailerHeroController {
         this.steamAppSearchTitle = result.steamAppSearchTitle;
         this.needsYouTubeSearch = result.needsYouTubeSearch;
         this.needsYouTubeDirectResolve = result.needsYouTubeDirectResolve;
+        this.needsCompatibleTrailer = result.needsCompatibleTrailer;
+        this.compatibleSourceAppId = result.compatibleSourceAppId;
+        this.compatibleMovieId = result.compatibleMovieId;
         this.youtubeDirectResolveKey = result.youtubeDirectResolveKey;
         this.youtubeVideoId = result.youtubeVideoId;
         this.preferredSource = result.preferredSource;
@@ -5416,12 +5564,46 @@ class TrailerHeroController {
         this.steamMovies = result.steamMovies ?? [];
         this.previewUrl = result.previewUrl;
         this.previewCandidates = result.previewCandidates ?? [];
+        this.lastPlaybackError = result.lastPlaybackError;
+        this.trailerAudioHasMedia = result.trailerAudioActive === true;
+        this.syncThemeDeckAudio();
         this.trimStartSeconds = result.trimStartSeconds ?? DEFAULT_TRIM_START_SECONDS;
         this.trimEndSeconds = result.trimEndSeconds ?? DEFAULT_TRIM_END_SECONDS;
         this.emit();
         this.maybeResolveSteamAppId();
         this.maybeAutoSearchYouTube();
         this.maybeResolveYouTubeDirect();
+        this.maybeResolveCompatibleTrailer();
+    }
+    maybeResolveCompatibleTrailer() {
+        if (!this.needsCompatibleTrailer || !this.compatibleSourceAppId || !this.compatibleMovieId) return;
+        const sourceAppId = this.compatibleSourceAppId;
+        const movieId = this.compatibleMovieId;
+        const key = `${sourceAppId}:${movieId}`;
+        if (this.compatibleResolveInFlight.has(key) || this.compatibleTrailers[key]) return;
+        this.compatibleResolveInFlight.add(key);
+        void (async () => {
+            let url;
+            try {
+                let result = await getSteamCompatibleTrailer(sourceAppId, movieId);
+                for (let attempt = 0; attempt < 120 && result?.pending && !result?.ready; attempt += 1) {
+                    await new Promise((resolve) => window.setTimeout(resolve, 2000));
+                    if (!this.mounted) return;
+                    result = await getSteamTrailerPreviewStatus(result.previewId);
+                }
+                if (result?.ready) url = result.url;
+            }
+            catch (error) {
+                console.warn("[TrailerHero] Compatible Steam trailer failed", error);
+            }
+            finally {
+                this.compatibleResolveInFlight.delete(key);
+                if (this.mounted) {
+                    this.compatibleTrailers = { ...this.compatibleTrailers, [key]: url ? { url } : { failed: true } };
+                    void this.installOrUpdate();
+                }
+            }
+        })();
     }
     rememberYouTubeDirectEntry(key, entry) {
         const entries = Object.entries({
@@ -5560,8 +5742,8 @@ class TrailerHeroController {
         }
         this.applyRemoteResult(result);
     }
-    async collectNonSteamApps(shortcutsOnly = true) {
-        const script = `(() => {
+    async collectNonSteamApps(shortcutsOnly = true, installedOnly = false) {
+        const script = String.raw`(() => {
           const apps = new Map();
           const windows = [];
           const addWindow = (value) => {
@@ -5625,13 +5807,25 @@ class TrailerHeroController {
             const text = String(appTypeRaw ?? '').toLowerCase();
             return Boolean(flags || appType === 1073741824 || appId >= 2147483648 || text.includes('shortcut') || text.includes('non-steam') || text.includes('non steam'));
           };
+          const isInstalledHere = (entry) => {
+            // Use Steam's local client state, not most_available_per_client_data:
+            // the latter may describe a game installed on another PC.
+            const local = entry?.local_per_client_data ?? entry?.m_localPerClientData;
+            if (typeof local?.installed === 'boolean') return local.installed;
+            if (typeof entry?.bIsInstalled === 'boolean') return entry.bIsInstalled;
+            if (typeof entry?.bHasAnyLocalContent === 'boolean') return entry.bHasAnyLocalContent;
+            try { if (typeof entry?.BIsInstalled === 'function') return entry.BIsInstalled() === true; } catch {}
+            return false;
+          };
           const add = (entry) => {
             if (!entry) return;
             const appId = readId(entry);
             if (!appId || (${shortcutsOnly ? "true" : "false"} && !isShortcut(entry, appId))) return;
             const title = readTitle(entry, appId);
             if (!title || badTitle(title)) return;
-            apps.set(String(appId), { appId, title });
+            const previous = apps.get(String(appId));
+            apps.set(String(appId), { appId, title,
+              installed: Boolean(previous?.installed || isInstalledHere(entry)) });
           };
           const addIterable = (value) => {
             try {
@@ -5658,15 +5852,17 @@ class TrailerHeroController {
             try { addStore(steamWindow.SteamUIStore?.m_AppStore); } catch {}
             try { addStore(steamWindow.appDetailsStore); } catch {}
           }
-          return { ok: true, apps: Array.from(apps.values()).sort((a, b) => a.title.localeCompare(b.title)) };
+          return { ok: true, apps: Array.from(apps.values())
+            .filter(app => !${installedOnly ? "true" : "false"} || app.installed)
+            .sort((a, b) => a.title.localeCompare(b.title)) };
         })()`;
         const result = await this.withTimeout(evalInBigPicture(script), 30000);
         return Array.isArray(result?.apps) ? result.apps : [];
     }
     async startBulkLocalDownload(quality) {
-        const apps = await this.collectNonSteamApps(false);
+        const apps = await this.collectNonSteamApps(false, this.settings.downloadInstalledOnly);
         if (!apps.length) {
-            return { ok: false, error: tr("noGameRecognized") };
+            return { ok: false, error: tr(this.settings.downloadInstalledOnly ? "noInstalledGames" : "noGameRecognized") };
         }
         const items = apps.map((app) => {
             const key = String(app.appId);
@@ -6820,6 +7016,20 @@ function Content() {
     return SP_JSX.jsxs(DFL.PanelSection, { children: [
         SP_JSX.jsx("style", { children: trailerHeroPageStyles }),
         SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { className: "thQam", "flow-children": "column", children: [
+            SP_JSX.jsxs("section", { className: "thQamCard thQamStatus", children: [
+                SP_JSX.jsx("div", { children: `Status: ${snapshot.status || "–"}` }),
+                snapshot.appId ? SP_JSX.jsx("div", { children: `AppID: ${snapshot.appId}` }) : null,
+                normalizeMenuAppId(snapshot.appId) && DFL.Navigation?.Navigate ?
+                    SP_JSX.jsx(DFL.DialogButton, { focusable: true, className: "thQamButton",
+                        onClick: () => {
+                            const id = normalizeMenuAppId(snapshot.appId);
+                            captureTrailerHeroRouteSnapshot(id);
+                            DFL.Navigation.CloseSideMenus?.();
+                            DFL.Navigation.Navigate(`/trailerhero/${id}`);
+                        }, children: tr("gameSettings") }) : null,
+                snapshot.lastPlaybackError ? SP_JSX.jsx("div", { children: snapshot.lastPlaybackError }) : null,
+                SP_JSX.jsx(DFL.DialogButton, { focusable: true, className: "thQamButton", onClick: () => controller.refresh(), children: tr("retryNow") })
+            ] }),
             SP_JSX.jsx("div", { className: "thQamHeading", children: tr("globalSettings") }),
             SP_JSX.jsxs("section", { className: "thQamCard", children: [
                 SP_JSX.jsx(DFL.ToggleField, { label: tr("active"), bottomSeparator: "none", checked: snapshot.settings.enabled, onChange: (checked) => controller.setEnabled(checked) }),
@@ -6838,6 +7048,7 @@ function Content() {
             SP_JSX.jsx("div", { className: "thQamHeading", children: tr("localLibrary") }),
             SP_JSX.jsxs("section", { className: "thQamCard", children: [
                 SP_JSX.jsx(DFL.DropdownItem, { label: tr("qualityPreset", { quality: snapshot.settings.qualityHeight }), bottomSeparator: "none", rgOptions: QUALITY_OPTIONS.map((quality) => ({ data: quality, label: `${quality}p` })), selectedOption: snapshot.settings.qualityHeight, onChange: (option) => controller.updateSettings({ qualityHeight: Number(option.data) }) }),
+                SP_JSX.jsx(DFL.ToggleField, { label: tr("downloadInstalledOnly"), bottomSeparator: "none", checked: snapshot.settings.downloadInstalledOnly === true, onChange: (checked) => controller.updateSettings({ downloadInstalledOnly: checked }) }),
                 SP_JSX.jsx(DFL.Focusable, { className: "thQamButtonStack", "flow-children": "column", children: SP_JSX.jsx(DFL.DialogButton, { focusable: true, className: "thQamButton", disabled: Boolean(busy) || activeJob, onClick: () => void run("bulk-download", () => controller.startBulkLocalDownload(snapshot.settings.qualityHeight)), children: tr("downloadAll") }) }),
                 activeJob ? SP_JSX.jsxs("div", { className: "thQamStatus", children: [
                     SP_JSX.jsx("div", { children: tr("downloadProgress", { current: jobCurrent, total: jobTotal }) }),
@@ -7317,12 +7528,12 @@ function GameSettingsPage({ appId }) {
         localBrowserReturnFocusRef.current = button || null;
         try {
             const pickerStart = await getLocalTrailerPickerStart().catch(() => null);
-            const startPath = String(pickerStart?.path || "C:/").trim() || "C:/";
+            const startPath = String(pickerStart?.path || "/").trim() || "/";
             await loadLocalBrowserDirectory(startPath);
         }
         catch (error) {
             console.warn("[TrailerHero] Local trailer picker failed", error);
-            await loadLocalBrowserDirectory("C:/");
+            await loadLocalBrowserDirectory("/");
         }
         finally {
             localPickerInFlightRef.current = false;
@@ -7654,10 +7865,17 @@ function patchRenderedMenu(node, explicitAppId) {
 
 function tryInstallTrailerHeroContextMenu() {
     try {
-        const module = DFL.findModuleByExport?.((entry) => entry?.toString?.().includes("().LibraryContextMenu"));
-        const candidate = Object.values(module || {}).find((entry) => entry?.toString?.().includes("navigator:"));
-        if (typeof candidate !== "function") return undefined;
-        const LibraryContextMenu = DFL.fakeRenderComponent?.(candidate)?.type ?? candidate;
+        // Decky 4 exposes Steam's private module variables separately from exports.
+        const isGameMenu = value => typeof value === "function" &&
+            typeof value.prototype?.GetTargetApps === "function" &&
+            typeof value.prototype?.render === "function";
+        let LibraryContextMenu = findSteamValue(isGameMenu);
+        if (!LibraryContextMenu) {
+            const module = DFL.findModuleByExport?.(entry => entry?.toString?.().includes("().LibraryContextMenu"));
+            const candidate = trailerHeroModuleValues(module).find(entry => typeof entry === "function" && entry.toString().includes("navigator:"));
+            if (!candidate) return undefined;
+            LibraryContextMenu = DFL.fakeRenderComponent?.(candidate)?.type ?? candidate;
+        }
         if (!LibraryContextMenu?.prototype?.render) return undefined;
         const patchedPrototypes = new WeakSet();
         const patches = [];
@@ -7706,7 +7924,9 @@ function tryInstallTrailerHeroContextMenu() {
     }
 }
 function installTrailerHeroContextMenu() {
-    const stopFallback = installMenuSectionFallback(SP_REACT, DFL, patchRenderedMenu);
+    let stopFallback = () => {};
+    try { stopFallback = installMenuSectionFallback(SP_REACT, DFL, patchRenderedMenu); }
+    catch (error) { console.debug("TrailerHero native menu fallback unavailable", error); }
     let patch;
     let retryTimer;
     let disposed = false;
@@ -7719,7 +7939,14 @@ function installTrailerHeroContextMenu() {
         }
     };
     attempt();
-    if (!patch) retryTimer = window.setInterval(attempt, 5000);
+    let retries = 0;
+    if (!patch) retryTimer = window.setInterval(() => {
+        attempt();
+        if (++retries >= 12 && retryTimer) {
+            window.clearInterval(retryTimer);
+            retryTimer = undefined;
+        }
+    }, 5000);
     return { unpatch: () => {
         disposed = true;
         if (retryTimer) window.clearInterval(retryTimer);
@@ -7751,17 +7978,30 @@ function trailerHeroModuleValues(module) {
     } catch { /* No readable exports on this Steam build. */ }
     return values;
 }
-function nativeScreensaverModules() {
-    // VI is not used by this plugin and must not be an availability requirement.
-    const settings = findTrailerHeroOptionalModule(m => m?.rV?.clientSettings);
-    let service;
+function findSteamValue(predicate) {
+    const matches = value => {
+        try { return Boolean(value && predicate(value)); }
+        catch { return false; }
+    };
+    for (const lookup of [DFL.findModuleExport, DFL.findVar, window.DFLModules?.findVar]) {
+        if (typeof lookup !== "function") continue;
+        try {
+            const value = lookup(matches);
+            if (matches(value)) return value;
+        } catch { /* An optional module may be unavailable during startup. */ }
+    }
+    let result;
     findTrailerHeroOptionalModule(module => {
-        service = trailerHeroModuleValues(module).find(value => {
-            try { return typeof value?.GetActiveState === "function" && typeof value?.ForceScreensaver === "function"; }
-            catch { return false; }
-        });
-        return Boolean(service);
+        result = trailerHeroModuleValues(module).find(matches);
+        return Boolean(result);
     });
+    return result;
+}
+function nativeScreensaverModules() {
+    const settings = findSteamValue(value => value.clientSettings &&
+        "screensaver_current_id" in value.clientSettings);
+    const service = findSteamValue(value => typeof value.GetActiveState === "function" &&
+        typeof value.ForceScreensaver === "function");
     return { settings, service };
 }
 function trailerHeroOptionalCall(action, timeoutMs = 4000) {
@@ -7781,7 +8021,7 @@ function TrailerHeroScreensaverSettings() {
 function installTrailerHeroScreensaver() {
     let restoreNativeLabel=()=>{};
     let disposed=false,busy=false,loading=false,items=[],queue=[],generation=0,session=false,lastSettings="";
-    let settings,service,registered=false,registering=false,retryRegistrationAt=0,lastWarningAt=-Infinity;
+    let nextLookupAt=0,settings,service,registered=false,registering=false,retryRegistrationAt=0,lastWarningAt=-Infinity;
     const touchedWindows=new Set();
     function warn(error){
         if(disposed||Date.now()-lastWarningAt<30000)return;
@@ -7868,10 +8108,14 @@ function installTrailerHeroScreensaver() {
         if(disposed||busy)return;
         busy=true;
         try{
-            if(!service||!settings){({settings,service}=nativeScreensaverModules());}
+            if(!service||!settings){
+                if(Date.now()<nextLookupAt)return;
+                nextLookupAt=Date.now()+15000;
+                ({settings,service}=nativeScreensaverModules());
+            }
             if(!service||!settings){resetSession();return;}
             void register();
-            const selected=[SCREENSAVER_ID,"uioverride-trailerhero"].includes(settings.rV.clientSettings.screensaver_current_id);
+            const selected=[SCREENSAVER_ID,"uioverride-trailerhero"].includes(settings.clientSettings.screensaver_current_id);
             if(!selected){resetSession();return;}
             const response=await trailerHeroOptionalCall(()=>service.GetActiveState({}),3000);
             if(disposed)return;
@@ -7911,14 +8155,8 @@ function installTrailerHeroScreensaver() {
         try{
             const result=await trailerHeroOptionalCall(()=>installScreensaver(),10000);
             if(disposed||!result?.ok)return;
-            let client;
-            findTrailerHeroOptionalModule(module=>{
-                client=trailerHeroModuleValues(module).find(value=>{
-                    try{return typeof value?.getQueryCache==="function"&&typeof value?.getQueryData==="function"&&typeof value?.setQueryData==="function";}
-                    catch{return false;}
-                });
-                return Boolean(client);
-            });
+            const client = findSteamValue(value => typeof value.getQueryCache === "function" &&
+                typeof value.getQueryData === "function" && typeof value.setQueryData === "function");
             if(!client)return;
             const key=["settings","getscreensavers"];
             let decorating=false;
@@ -7949,8 +8187,7 @@ function installTrailerHeroScreensaver() {
             decorate();
             if(typeof client.invalidateQueries==="function")
                 void trailerHeroOptionalCall(()=>client.invalidateQueries({queryKey:key})).catch(warn);
-            if(settings?.rV?.clientSettings?.screensaver_current_id==="uioverride-trailerhero"&&typeof settings.qt==="function")
-                settings.qt("screensaver_current_id",SCREENSAVER_ID);
+            // Both native IDs are supported. Avoid calling an obfuscated settings setter.
             // Font preparation is cosmetic and cannot hold up registration or playback.
             void trailerHeroOptionalCall(async()=>{
                 const response=await fetch("https://steamloopback.host/custom_fonts/clientui.uifont?MotivaSans-Medium");
@@ -7993,7 +8230,7 @@ var index = definePlugin(() => {
     }
     return {
         name: "TrailerHero",
-        titleView: SP_JSX.jsxs("div", { className: DFL.staticClasses.Title, style: { display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.45rem", width: "100%", marginLeft: "auto", paddingRight: 8 }, children: [SP_JSX.jsx(FaFilm, { size: 19 }), SP_JSX.jsx("span", { children: tr("title") })] }),
+        titleView: SP_JSX.jsxs("div", { className: DFL.staticClasses?.Title ?? "", style: { display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "0.45rem", width: "100%", marginLeft: "auto", paddingRight: 8 }, children: [SP_JSX.jsx(FaFilm, { size: 19 }), SP_JSX.jsx("span", { children: tr("title") })] }),
         content: SP_JSX.jsx(TrailerHeroSurfaceBoundary, { surface: "QAM", resetKey: "qam", children: SP_JSX.jsx(Content, {}) }),
         icon: SP_JSX.jsx(FaFilm, {}),
         onDismount() {
