@@ -1,0 +1,44 @@
+name: Publish TrailerHero 1.7.7
+on:
+  push:
+    branches: ['release/trailerhero-v1.7.7']
+    paths: ['.github/workflows/release-1.7.7.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0db9350c28599103d4ef1fd3a2d3f681117d141b
+          persist-credentials: false
+      - name: Build and verify SteamOS installer
+        run: |
+          npm run build
+          npm test
+          python3 scripts/package-release.py --output-dir "$RUNNER_TEMP"
+          unzip -t "$RUNNER_TEMP/TrailerHero-v1.7.7_Installer.zip"
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Deutsch
+          - Anpassungen für Decky Loader 4.0, Steam-Spielmenüs und Bildschirmschoner
+          - Trailer-Einstellungen für das aktuelle Spiel direkt im Schnellzugriff
+          - Verbesserte Erkennung von Spielbildern und Sammlungen, korrigierte Spielnamen beim Sammeldownload
+          - Enthält die Audio- und Decoder-Korrekturen aus 1.7.6
+
+          **Installation:** TrailerHero-v1.7.7_Installer.zip über Decky installieren und Steam neu starten. Automatisiert getestet. Ein Gerätetest unter SteamOS und Bazzite steht aus.
+
+          ## English
+          - Updated Decky Loader 4.0 integration, game menu and screensaver discovery
+          - Open per-game trailer settings from Quick Access
+          - Improved artwork and collection detection, corrected bulk download titles
+          - Includes the 1.7.6 audio and decoder fixes
+
+          **Installation:** Install TrailerHero-v1.7.7_Installer.zip via Decky and restart Steam. Automated tests only. On-device verification on SteamOS and Bazzite is pending.
+          NOTES
+          gh release create v1.7.7 "$RUNNER_TEMP/TrailerHero-v1.7.7_Installer.zip" --target 0db9350c28599103d4ef1fd3a2d3f681117d141b --title "TrailerHero v1.7.7 – Decky Loader 4.0" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release view v1.7.7 --json assets,url
