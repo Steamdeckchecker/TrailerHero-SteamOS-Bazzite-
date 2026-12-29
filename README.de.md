@@ -6,7 +6,7 @@
 
 [English](README.md) · **Deutsch**
 
-Diese SteamOS-Version für x86-64 basiert auf [TrailerHero von LoZazaMastro](https://github.com/LoZazaMastro/TrailerHero). Auf der Bibliotheksseite eines Spiels blendet sie nach einer kurzen Wartezeit das Hero-Bild in einen Trailer über. Das funktioniert für Steam-Spiele und Steam-fremde Verknüpfungen. **1.7.11** ist für Decky Loader 4.0 angepasst. Falls der Menüeintrag fehlt, öffne die Spieleseite und rufe die Trailer-Einstellungen über den Schnellzugriff von TrailerHero auf.
+Diese SteamOS-Version für x86-64 basiert auf [TrailerHero von LoZazaMastro](https://github.com/LoZazaMastro/TrailerHero). Auf der Bibliotheksseite eines Spiels blendet sie nach einer kurzen Wartezeit das Hero-Bild in einen Trailer über. Das funktioniert für Steam-Spiele und Steam-fremde Verknüpfungen. **1.7.12** ist für Decky Loader 4.0 angepasst. Falls der Menüeintrag fehlt, öffne die Spieleseite und rufe die Trailer-Einstellungen über den Schnellzugriff von TrailerHero auf.
 
 ## Funktionen
 
@@ -27,7 +27,7 @@ Diese SteamOS-Version für x86-64 basiert auf [TrailerHero von LoZazaMastro](htt
 
 ## Installation und Update
 
-1. `TrailerHero-v1.7.11_Installer.zip` herunterladen und auf das Steam Deck kopieren. **Die ZIP-Datei nicht entpacken.**
+1. `TrailerHero-v1.7.12_Installer.zip` herunterladen und auf das Steam Deck kopieren. **Die ZIP-Datei nicht entpacken.**
 2. In Deckys Einstellungen den **Entwicklermodus** aktivieren. Dort **Plugin aus ZIP installieren** wählen und die Datei auswählen. Je nach Decky-Version kann die Bezeichnung leicht abweichen.
 3. Nach der Installation Steam/Decky neu starten. Danach die Bibliotheksseite eines Spiels öffnen und einige Sekunden auf den Übergang warten.
 

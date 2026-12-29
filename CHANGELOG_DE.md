@@ -1,5 +1,9 @@
 # Changelog – TrailerHero für SteamOS
 
+## Version 1.7.12
+
+- Steam-Trailer als Hintergrund zeigt das Video hinter der Steam-Oberfläche. Beim Verlassen der Seite wird die ursprüngliche Reihenfolge wiederhergestellt.
+
 ## Version 1.7.11
 
 - Steam-Trailer im Vollbild ist standardmäßig aktiv. Ausschalten, um die Steam-Leisten freizuhalten.

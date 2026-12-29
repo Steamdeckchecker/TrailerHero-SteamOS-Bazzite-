@@ -1,5 +1,9 @@
 # Changelog – TrailerHero for SteamOS
 
+## Version 1.7.12
+
+- Steam trailers as background places the video between the library artwork and the original Steam controls. Leaving the page restores the original layers.
+
 ## Version 1.7.11
 
 - Fullscreen for Steam trailers is enabled by default. Turn it off to keep the Steam header and footer visible.

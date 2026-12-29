@@ -6,7 +6,7 @@
 
 **English** · [Deutsch](README.de.md)
 
-This SteamOS x86-64 adaptation of [LoZazaMastro's TrailerHero](https://github.com/LoZazaMastro/TrailerHero) turns the hero artwork on a game's Steam library page into a trailer after a short delay. It works with Steam games and non-Steam shortcuts. **1.7.11** targets Decky Loader 4.0. Open a game page and use the new TrailerHero quick access button if the game menu entry is missing.
+This SteamOS x86-64 adaptation of [LoZazaMastro's TrailerHero](https://github.com/LoZazaMastro/TrailerHero) turns the hero artwork on a game's Steam library page into a trailer after a short delay. It works with Steam games and non-Steam shortcuts. **1.7.12** targets Decky Loader 4.0. Open a game page and use the new TrailerHero quick access button if the game menu entry is missing.
 
 ## Features
 
@@ -27,7 +27,7 @@ This SteamOS x86-64 adaptation of [LoZazaMastro's TrailerHero](https://github.co
 
 ## Install or update
 
-1. Download `TrailerHero-v1.7.11_Installer.zip` and copy it to the Steam Deck. **Keep the ZIP intact.**
+1. Download `TrailerHero-v1.7.12_Installer.zip` and copy it to the Steam Deck. **Keep the ZIP intact.**
 2. Open Decky's settings, enable **Developer Mode**, then use **Install Plugin from ZIP** and choose the file. Depending on Decky version, the wording may differ slightly.
 3. Restart Steam/Decky after installing. Open a game's library page and give the artwork a few seconds to transition.
 

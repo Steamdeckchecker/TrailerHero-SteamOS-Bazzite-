@@ -356,7 +356,7 @@ function saveSettings(settings) {
 }
 const TRANSLATIONS = {
     en: {
-        nativeFullscreen: "Fullscreen for Steam trailers",
+        nativeFullscreen: "Steam trailers as background",
         active: "Enabled",
         activeSteamVideoPrefix: "Active: ",
         addYouTubeLink: "add a YouTube link",
@@ -1255,7 +1255,7 @@ const TRANSLATIONS = {
         importTrailer: "Videodatei importieren",
         deleteLocalTrailer: "Gespeicherten Trailer löschen",
         downloadAll: "Alle Trailer herunterladen",
-        nativeFullscreen: "Steam-Trailer im Vollbild",
+        nativeFullscreen: "Steam-Trailer als Hintergrund",
         downloadInstalledOnly: "Trailer nur für installierte Spiele herunterladen",
         noInstalledGames: "Keine installierten Spiele in der lokalen Steam-Bibliothek gefunden",
         deleteAll: "Alle gespeicherten Trailer löschen",
@@ -1899,7 +1899,7 @@ function isRuntimeSnapshot(value) {
 }
 function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
     const runtimeKey = "__trailerHeroRuntime";
-    const runtimeVersion = "1.7.11.1";
+    const runtimeVersion = "1.7.12.1";
     const styleId = "trailerhero-style";
     const videoClass = "trailerhero-video";
     const audioClass = "trailerhero-audio";
@@ -2829,6 +2829,11 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
         opacity: 1 !important;
         visibility: visible !important;
       }
+      /* Local stacking order: Steam artwork, trailer, unmodified game controls. */
+      [data-th-art-root] { isolation: isolate !important; }
+      [data-th-art-root] > #trailerhero-route-banner { z-index: -1 !important; }
+      [data-th-art-image] { z-index: -2 !important; }
+      [data-th-art-image="static"] { position: relative !important; }
       #trailerhero-route-banner * { pointer-events: none !important; }
       #trailerhero-route-banner iframe.${youtubeClass},
       #trailerhero-route-banner video.${videoClass} {
@@ -3433,6 +3438,8 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                 hero = this.routeBanner(locationAppId);
             }
             this.usesRouteBanner = Boolean(hero && hero.element === this.banner);
+            // Steam often loads the hero after the rest of the library page.
+            if (this.usesRouteBanner && this.currentHost === this.banner && this.bannerFull) this.mountBanner?.();
             const appId = locationAppId ?? hero?.appId;
             if (!appId || !hero) {
                 this.currentAppId = appId;
@@ -4249,13 +4256,61 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             this.updateAudioHint(true);
             this.status = rt("loadingYouTubeTrailer");
         }
+        findArtworkLayer(root) {
+            const w = window.innerWidth, h = window.innerHeight;
+            // Many Steam themes use an anonymous full-page element, a canvas,
+            // or pointer-events:none. Include both painted and non-hit-testable art.
+            const candidates = new Set(document.elementsFromPoint(w * .5, h * .35));
+            for (const element of root.querySelectorAll("img, canvas, picture, [style*='background'], [class*='background' i], [class*='hero' i], [class*='appdetails' i]")) {
+                candidates.add(element);
+            }
+            let best, score = -1;
+            for (const element of candidates) {
+                if (!(element instanceof HTMLElement) || !root.contains(element) ||
+                    element.closest("#trailerhero-route-banner, [role='dialog'], dialog, #Footer, #header, .thGamePage")) continue;
+                const box = element.getBoundingClientRect();
+                if (box.width < .72*w || box.height < .54*h || box.top > .2*h ||
+                    box.bottom < .55*h || box.left > .2*w || box.right < .8*w) continue;
+                const style = getComputedStyle(element);
+                if (style.visibility === "hidden" || Number(style.opacity) < .1 || style.filter.includes("blur(")) continue;
+                const image = element.matches("img,canvas,picture");
+                const art = image || style.backgroundImage.includes("url(");
+                const named = /hero|background|appdetails/i.test(element.className);
+                const opaque = style.backgroundColor !== "transparent" && !style.backgroundColor.endsWith(", 0)");
+                const weight = art ? 100 : opaque ? 30 : named ? 20 : 0;
+                const rank = weight + Math.min(box.width/w,1) + Math.min(box.height/h,1);
+                if (rank <= score) continue;
+                const layer = image && element.parentElement?.tagName === "PICTURE" ? element.parentElement : element;
+                const parent = image ? layer.parentElement : layer;
+                if (!parent || !root.contains(parent) || parent === document.documentElement) continue;
+                best = {parent, image: image ? layer : null};
+                score = rank;
+            }
+            return best || {parent:root, image:null};
+        }
+        releaseArtworkLayer() {
+            this.artParent?.removeAttribute("data-th-art-root");
+            this.artImage?.removeAttribute("data-th-art-image");
+            this.artParent = this.artImage = undefined;
+        }
         prepareHost(target) {
             if (target === this.banner) {
-                // Keep the banner outside Steam's translated/clipped body and
-                // inside an HTML fullscreen container when one is active.
                 const mountBanner = () => {
-                    const root = document.fullscreenElement || document.documentElement;
-                    if (target.parentElement !== root) root.appendChild(target);
+                    const full = this.settings.nativeFullscreen !== false;
+                    const root = document.fullscreenElement || (full ? document.body : document.documentElement);
+                    const layer = full ? this.findArtworkLayer(root) : {parent:root};
+                    if (layer.parent !== this.artParent || layer.image !== this.artImage) {
+                        this.releaseArtworkLayer();
+                        if (full) {
+                            this.artParent = layer.parent;
+                            this.artImage = layer.image;
+                            this.artParent.setAttribute("data-th-art-root", "");
+                            if (this.artImage) this.artImage.setAttribute("data-th-art-image",
+                                getComputedStyle(this.artImage).position === "static" ? "static" : "positioned");
+                        }
+                    }
+                    if (target.parentElement !== layer.parent) layer.parent.appendChild(target);
+                    this.bannerFull = full;
                 };
                 mountBanner();
                 this.mountBanner = mountBanner;
@@ -4266,6 +4321,8 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                     const header = document.querySelector("#header, #Header")?.getBoundingClientRect();
                     const footer = document.querySelector("#Footer, #footer")?.getBoundingClientRect();
                     const full = this.settings.nativeFullscreen !== false;
+                    if (full !== this.bannerFull || !target.isConnected ||
+                        (this.artImage && !this.artImage.isConnected)) mountBanner();
                     const top = full ? 0 : header?.bottom > 0 && header.bottom < vh * .2 ? header.bottom : vh * .07;
                     let bottom = full ? vh : footer?.top > vh * .7 && footer.top < vh ? footer.top : vh * .9;
                     // Reserve the launch row on layouts where it sits above the footer.
@@ -4896,6 +4953,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             this.layoutFrame = this.scheduleLayout = undefined;
             this.bannerObserver?.disconnect();
             this.bannerObserver = undefined;
+            this.releaseArtworkLayer();
             if (this.mountBanner) {
                 document.removeEventListener("fullscreenchange", this.mountBanner);
                 this.mountBanner = undefined;
