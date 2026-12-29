@@ -39,17 +39,19 @@ with sync_playwright() as pw:
   if baseline:
    print("1.7.9 reproduced: decoded frames hidden behind the page")
    raise SystemExit(0)
-  for width,height in [(1024,640),(1280,800),(1920,1080)]:
-   page.set_viewport_size({"width":width,"height":height})
-   page.wait_for_function("()=>Math.abs(document.querySelector('video').getBoundingClientRect().height-innerHeight*.83)<1")
-   picture=Image.open(io.BytesIO(page.screenshot())).convert('RGB')
-   rect=page.locator('video').bounding_box()
-   scale=min(rect['width']/320,rect['height']/180)
-   cx,cy=rect['x']+rect['width']/2,rect['y']+rect['height']/2
-   for dx,dy in [(0,-86),(0,86),(-156,0),(156,0)]:
-    r,g,bv=picture.getpixel((round(cx+dx*scale),round(cy+dy*scale)))
-    assert g>115 and r<55 and bv<55, (width,height,dx,dy,r,g,bv)
-   print('All four video edges visible',width,height,rect)
+  for full in [True,False]:
+   page.evaluate("""full=>{const r=window.__trailerHeroRuntime;r.update({...r.settings,nativeFullscreen:full})}""",full)
+   for width,height in [(1024,640),(1280,800),(1920,1080)]:
+    page.set_viewport_size({"width":width,"height":height})
+    page.wait_for_function("ratio=>Math.abs(document.querySelector('video').getBoundingClientRect().height-innerHeight*ratio)<1",arg=1 if full else .83)
+    picture=Image.open(io.BytesIO(page.screenshot())).convert('RGB')
+    rect=page.locator('video').bounding_box()
+    scale=min(rect['width']/320,rect['height']/180)
+    cx,cy=rect['x']+rect['width']/2,rect['y']+rect['height']/2
+    for dx,dy in [(0,-86),(0,86),(-156,0),(156,0)]:
+     r,g,bv=picture.getpixel((round(cx+dx*scale),round(cy+dy*scale)))
+     assert g>115 and r<55 and bv<55, (width,height,dx,dy,r,g,bv)
+    print('All four video edges visible',width,height,rect)
   page.evaluate("""()=>{document.body.insertAdjacentHTML('beforeend','<header id="header" style="position:fixed;top:0;height:60px"></header><footer id="Footer" style="position:fixed;bottom:0;height:80px"></footer><button style="position:absolute;top:720px;width:180px;height:60px">Spielen</button>')}""")
   page.wait_for_function('()=>document.querySelector("video").getBoundingClientRect().bottom===720')
   page.evaluate('document.querySelector("button").remove()')

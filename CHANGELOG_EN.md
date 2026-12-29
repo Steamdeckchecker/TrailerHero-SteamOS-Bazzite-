@@ -2,6 +2,8 @@
 
 ## Version 1.7.11
 
+- Fullscreen for Steam trailers is enabled by default. Turn it off to keep the Steam header and footer visible.
+
 - Fit the complete video between the Steam header and footer, preserving its aspect ratio and reserving space for the detected launch row.
 
 ## Version 1.7.10

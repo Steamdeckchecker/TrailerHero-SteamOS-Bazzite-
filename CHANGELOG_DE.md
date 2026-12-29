@@ -2,6 +2,8 @@
 
 ## Version 1.7.11
 
+- Steam-Trailer im Vollbild ist standardmäßig aktiv. Ausschalten, um die Steam-Leisten freizuhalten.
+
 - Auto-Banner nutzt den Platz zwischen den Steam-Leisten. Das Video bleibt vollständig und im Originalformat sichtbar. Die Starttaste bleibt bei erkennbarer Position frei.
 
 ## Version 1.7.10

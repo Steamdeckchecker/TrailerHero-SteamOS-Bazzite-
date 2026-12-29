@@ -215,6 +215,7 @@ const DEFAULT_SETTINGS = {
     delaySeconds: 3,
     opacity: 1,
     qualityHeight: 2160,
+    nativeFullscreen: true,
     downloadInstalledOnly: false,
     blockedApps: [],
     logoAssistEnabled: true,
@@ -288,6 +289,7 @@ function parseSettings() {
             qualityHeight: parsedVersion >= 4 && QUALITY_OPTIONS.includes(parsed.qualityHeight ?? 0)
                 ? parsed.qualityHeight ?? DEFAULT_SETTINGS.qualityHeight
                 : DEFAULT_SETTINGS.qualityHeight,
+            nativeFullscreen: parsed.nativeFullscreen !== false,
             downloadInstalledOnly: parsed.downloadInstalledOnly === true,
             blockedApps: Array.isArray(parsed.blockedApps)
                 ? parsed.blockedApps.filter((appid) => Number.isInteger(appid))
@@ -354,6 +356,7 @@ function saveSettings(settings) {
 }
 const TRANSLATIONS = {
     en: {
+        nativeFullscreen: "Fullscreen for Steam trailers",
         active: "Enabled",
         activeSteamVideoPrefix: "Active: ",
         addYouTubeLink: "add a YouTube link",
@@ -1252,6 +1255,7 @@ const TRANSLATIONS = {
         importTrailer: "Videodatei importieren",
         deleteLocalTrailer: "Gespeicherten Trailer löschen",
         downloadAll: "Alle Trailer herunterladen",
+        nativeFullscreen: "Steam-Trailer im Vollbild",
         downloadInstalledOnly: "Trailer nur für installierte Spiele herunterladen",
         noInstalledGames: "Keine installierten Spiele in der lokalen Steam-Bibliothek gefunden",
         deleteAll: "Alle gespeicherten Trailer löschen",
@@ -3076,6 +3080,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
             const previousSettings = this.settings;
             this.settings = settings;
             this.installStyle();
+            this.scheduleLayout?.();
             if (settings.youtubeEnabled) {
                 this.ensureYouTubePreconnect();
             }
@@ -4260,10 +4265,11 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                     const vh = window.innerHeight;
                     const header = document.querySelector("#header, #Header")?.getBoundingClientRect();
                     const footer = document.querySelector("#Footer, #footer")?.getBoundingClientRect();
-                    const top = header?.bottom > 0 && header.bottom < vh * .2 ? header.bottom : vh * .07;
-                    let bottom = footer?.top > vh * .7 && footer.top < vh ? footer.top : vh * .9;
+                    const full = this.settings.nativeFullscreen !== false;
+                    const top = full ? 0 : header?.bottom > 0 && header.bottom < vh * .2 ? header.bottom : vh * .07;
+                    let bottom = full ? vh : footer?.top > vh * .7 && footer.top < vh ? footer.top : vh * .9;
                     // Reserve the launch row on layouts where it sits above the footer.
-                    const controls = document.querySelectorAll("button, [role='button'], [class*='PlayButton'], [class*='LaunchButton']");
+                    const controls = full ? [] : document.querySelectorAll("button, [role='button'], [class*='PlayButton'], [class*='LaunchButton']");
                     for (const control of controls) {
                         const rect = control.getBoundingClientRect();
                         const y = rect.top + offset;
@@ -4273,7 +4279,7 @@ function trailerHeroRuntimeFactory(nextSettings, injectedTranslations) {
                     target.style.setProperty("--th-available-height", Math.round(bottom - top) + "px");
                     target.style.setProperty("--th-banner-top", Math.round(top - offset) + "px");
                     const modal = document.querySelector('[role="dialog"][aria-modal="true"],dialog[open]');
-                    target.style.setProperty("display", modal?.getClientRects().length ? "none" : "block", "important");
+                    target.style.setProperty("display", modal?.getClientRects().length || (full && offset > 8) ? "none" : "block", "important");
                     target.style.setProperty("clip-path", offset ? "inset(" + offset + "px 0 0 0)" : "none", "important");
                 };
                 this.scheduleLayout = () => {
@@ -7246,6 +7252,7 @@ function Content() {
             ] }),
             SP_JSX.jsx("div", { className: "thQamHeading", children: tr("globalSettings") }),
             SP_JSX.jsxs("section", { className: "thQamCard", children: [
+                SP_JSX.jsx(DFL.ToggleField, { label: tr("nativeFullscreen"), bottomSeparator: "none", checked: snapshot.settings.nativeFullscreen !== false, onChange: (checked) => controller.updateSettings({ nativeFullscreen: checked }) }),
                 SP_JSX.jsx(DFL.ToggleField, { label: tr("active"), bottomSeparator: "none", checked: snapshot.settings.enabled, onChange: (checked) => controller.setEnabled(checked) }),
                 SP_JSX.jsx(DFL.DropdownItem, { label: tr("defaultAudio"), bottomSeparator: "none", rgOptions: [
                 { data: "theme", label: tr("defaultAudioTheme") },
