@@ -8021,7 +8021,7 @@ function TrailerHeroScreensaverSettings() {
 function installTrailerHeroScreensaver() {
     let restoreNativeLabel=()=>{};
     let disposed=false,busy=false,loading=false,items=[],queue=[],generation=0,session=false,lastSettings="";
-    let nextLookupAt=0,settings,service,registered=false,registering=false,retryRegistrationAt=0,lastWarningAt=-Infinity;
+    let missedLookup=false,nextLookupAt=0,settings,service,registered=false,registering=false,retryRegistrationAt=0,lastWarningAt=-Infinity;
     const touchedWindows=new Set();
     function warn(error){
         if(disposed||Date.now()-lastWarningAt<30000)return;
@@ -8110,8 +8110,10 @@ function installTrailerHeroScreensaver() {
         try{
             if(!service||!settings){
                 if(Date.now()<nextLookupAt)return;
-                nextLookupAt=Date.now()+15000;
                 ({settings,service}=nativeScreensaverModules());
+                // Retry on the next tick first. Back off only for persistently missing APIs.
+                nextLookupAt=missedLookup && (!settings||!service) ? Date.now()+15000 : 0;
+                missedLookup=!settings||!service;
             }
             if(!service||!settings){resetSession();return;}
             void register();
