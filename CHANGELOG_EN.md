@@ -1,5 +1,11 @@
 # Changelog – TrailerHero for SteamOS
 
+## Version 1.7.8
+
+- Recognize additional Steam library artwork and cached backgrounds.
+- Retry missing Store metadata via Decky.
+- Show the AppID even if the hero artwork is missing.
+
 ## Version 1.7.7
 
 - Support Decky Loader 4.0 module discovery with older API fallbacks.

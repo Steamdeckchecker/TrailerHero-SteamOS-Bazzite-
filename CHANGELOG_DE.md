@@ -1,5 +1,11 @@
 # Changelog – TrailerHero für SteamOS
 
+## Version 1.7.8
+
+- Erkennt weitere Steam-Bibliotheksbilder und zwischengespeicherte Hintergrundbilder.
+- Ruft Trailer-Daten bei fehlender Store-Antwort über Decky ab.
+- Zeigt die AppID auch bei fehlendem Hintergrundbild für die Fehlersuche an.
+
 ## Version 1.7.7
 
 - Decky Loader 4.0 mit Rückfall auf ältere APIs. Neue Suche für Spielmenü und Bildschirmschoner.

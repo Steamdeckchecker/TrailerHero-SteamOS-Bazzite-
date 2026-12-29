@@ -507,7 +507,7 @@ class Plugin:
         self._start_media_server()
         # The optional screensaver is registered by the frontend only when its
         # Steam APIs are available. It must never gate core backend startup.
-        decky.logger.info("TrailerHero 1.7.7 SteamOS loaded (self-contained loopback media server)")
+        decky.logger.info("TrailerHero 1.7.8 SteamOS loaded (self-contained loopback media server)")
         if _SequenceMatcher is None or _unicodedata is None:
             decky.logger.info("TrailerHero title matching is using bundled compatibility fallbacks")
 
@@ -2277,6 +2277,17 @@ try {
         except Exception as error:
             decky.logger.exception("TrailerHero failed to resolve Steam trailer preview")
             return {"ok": False, "appid": clean_appid, "error": str(error)}
+
+    async def get_steam_movies(self, appid: int) -> list:
+        """Fallback when the Steam browser cannot read Store metadata."""
+        appid = self._validate_appid(appid)
+        payload = await asyncio.to_thread(self._fetch_appdetails, appid)
+        data = payload.get(str(appid), {}).get("data") or {}
+        if not isinstance(data, dict):
+            return []
+        fields = ("id", "name", "highlight", "mp4", "webm", "dash_h264", "dash_av1", "hls_h264")
+        return [{key: movie[key] for key in fields if key in movie}
+                for movie in (data.get("movies") or []) if isinstance(movie, dict) and movie.get("id")]
 
     async def get_steam_trailer(self, appid: int, refresh: bool = False) -> dict:
         return await asyncio.to_thread(

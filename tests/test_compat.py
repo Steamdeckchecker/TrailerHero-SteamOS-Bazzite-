@@ -21,3 +21,12 @@ class Backend(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(names)
         for name in names:
             self.assertTrue(callable(getattr(main.Plugin,name,None)),name)
+
+    async def test_store_fallback(self):
+        plugin=main.Plugin()
+        movie={'id':42,'hls_h264':'https://example.org/a.m3u8','extra':'unneeded'}
+        with patch.object(plugin,'_fetch_appdetails',return_value={'730':{'data':{'movies':[movie]}}}):
+            self.assertEqual(await plugin.get_steam_movies(730),[{'id':42,'hls_h264':movie['hls_h264']}])
+            self.assertEqual(await plugin.get_steam_movies(570),[])
+            with self.assertRaises(ValueError):
+                await plugin.get_steam_movies(0)
